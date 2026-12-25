@@ -1,3 +1,4 @@
+import { spawnSync } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { Annotations, Match, Template } from 'aws-cdk-lib/assertions';
@@ -266,6 +267,25 @@ describe('the applications', () => {
 
     expect(required.length).toBeGreaterThan(0);
     expect(required.filter((name) => !allowed.includes(name))).toEqual([]);
+  });
+
+  test('is never swallowed by .gitignore', () => {
+    /**
+     * The CDK template's `.gitignore` opens with `*.js`, meant for the files `tsc` emits. It also
+     * matched this one — a hand-written program, not build output — so the application lived on
+     * the machine that wrote it and nowhere else. Every assertion above passed there, because the
+     * file was on disk; a fresh clone could not synthesize module 1 at all.
+     *
+     * Reading the file proves it exists here. Only asking git proves it travels with the
+     * repository. `git check-ignore` exits 1 for a path no rule matches, 0 for an ignored one.
+     *
+     * See docs/adr/0002-self-contained-repository.md.
+     */
+    const result = spawnSync('git', ['check-ignore', '--quiet', 'lib/app/server.js'], {
+      cwd: path.join(__dirname, '..'),
+    });
+
+    expect(result.status).toBe(1);
   });
 });
 
