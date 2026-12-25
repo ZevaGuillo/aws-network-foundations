@@ -53,3 +53,7 @@ and what it costs). Prices are US East (N. Virginia) list prices at the date of 
 | [0034](0034-ephemeral-range-rationale.md) | The ephemeral range serves the NAT gateway and the balancer, not the client | Accepted | 2026-10-07 |
 | [0035](0035-the-flow-log-is-disposable-evidence.md) | The flow log is disposable evidence, not durable observability | Accepted | 2026-10-07 |
 | [0036](0036-scripted-breakage-toggle.md) | `openEphemeralEgress` is a scripted-breakage toggle, not a hand edit | Accepted | 2026-10-07 |
+| [0037](0037-three-stacks-and-weak-cross-region-references.md) | Module 3 is three stacks, joined by weak cross-region references | Accepted | 2026-12-25 |
+| [0038](0038-no-nat-gateway-in-module-3.md) | No NAT Gateway in module 3 | Accepted | 2026-12-25 |
+| [0039](0039-the-third-vpc-sits-in-b-region.md) | The third VPC sits in B's region | Accepted | 2026-12-25 |
+| [0040](0040-module-3-pins-its-regions.md) | Module 3 pins its regions; the account still comes from the CLI | Accepted (narrows 0010 for module 3) | 2026-12-25 |
