@@ -244,6 +244,17 @@ export class Module1Stack extends cdk.Stack {
       }),
     });
 
+    // Module 4 Part 2 — the Systems Manager interface endpoints, and the S3 endpoint's policy
+    // (docs/adr/0044, docs/adr/0045). Next to the groups because its group is one of them.
+    this.serviceEndpoints = new ServiceEndpoints(this, 'ServiceEndpoints', {
+      vpc: this.vpc,
+      securityGroup: this.securityGroups.endpoints,
+      // Created by the VPC from `gatewayEndpoints` above, under the id `S3`. Read back rather
+      // than re-created with `addGatewayEndpoint`, so its logical id and its documented
+      // declaration stay where layer 1 put them.
+      s3Gateway: this.vpc.node.findChild('S3') as ec2.GatewayVpcEndpoint,
+    });
+
     /**
      * Layer 3 - the balancers.
      *
@@ -265,15 +276,6 @@ export class Module1Stack extends cdk.Stack {
      *
      * The target groups it creates are empty. Layer 5 registers the auto scaling groups.
      */
-    this.serviceEndpoints = new ServiceEndpoints(this, 'ServiceEndpoints', {
-      vpc: this.vpc,
-      securityGroup: this.securityGroups.endpoints,
-      // Created by the VPC from `gatewayEndpoints` above, under the id `S3`. Read back rather
-      // than re-created with `addGatewayEndpoint`, so its logical id and its documented
-      // declaration stay where layer 1 put them.
-      s3Gateway: this.vpc.node.findChild('S3') as ec2.GatewayVpcEndpoint,
-    });
-
     this.loadBalancers = new LoadBalancers(this, 'LoadBalancers', {
       vpc: this.vpc,
       securityGroups: this.securityGroups,

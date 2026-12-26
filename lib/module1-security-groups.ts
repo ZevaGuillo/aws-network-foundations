@@ -144,7 +144,7 @@ export class SecurityGroups extends Construct {
      */
     const allowAllOutbound = false;
 
-    // Phase 1 — five empty groups.
+    // Phase 1 — six empty groups.
     //
     // This is not a workaround for a dependency cycle, which is what the shape suggests.
     // `SecurityGroupProps` carries no ingress or egress properties at all, so rules can only be
@@ -272,5 +272,29 @@ export class SecurityGroups extends Construct {
 
     this.eice.addEgressRule(this.frontend, ec2.Port.tcp(PORTS.ssh), 'SSH to the web tier');
     this.eice.addEgressRule(this.backend, ec2.Port.tcp(PORTS.ssh), 'SSH to the application tier');
+
+    /**
+     * Phase 4 — one inline egress rule on every group, which matches nothing. Last on purpose.
+     *
+     * Every rule above names a group or a prefix list, so the CDK emits each as a standalone
+     * `AWS::EC2::SecurityGroupEgress` — and, having emitted one, drops its own "disallow all"
+     * placeholder from the group. The group then reaches CloudFormation with no inline egress at
+     * all, and CloudFormation reads that as "add the default allow-all". On a stack update that
+     * removes inline rules it adds nothing back, so the same template would be narrowed on
+     * update and wide open on every fresh create — the deploy, measure, destroy cycle the README
+     * describes. Found by the independent verification of module 4 Part 2.
+     *
+     * The rule is the CDK's own placeholder: `255.255.255.255/32` is no host, and ICMP type 252
+     * code 86 is no message. It must be added after every other egress rule, because each
+     * `addEgressRule` call removes a rule equal to the placeholder before adding its own. A test
+     * asserts every group keeps non-empty inline egress with no `0.0.0.0/0`.
+     */
+    for (const group of [this.externalAlb, this.frontend, this.internalAlb, this.backend, this.eice, this.endpoints]) {
+      group.addEgressRule(
+        ec2.Peer.ipv4('255.255.255.255/32'),
+        ec2.Port.icmpTypeAndCode(252, 86),
+        'Disallow all traffic',
+      );
+    }
   }
 }

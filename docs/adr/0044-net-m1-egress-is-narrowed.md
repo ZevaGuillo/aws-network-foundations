@@ -63,3 +63,11 @@ run records the agent version.
 > helpers did not: they now synthesize in a fixed placeholder environment, as their own comment
 > said they would the day an assertion needed one. The cached value lands in `cdk.context.json`,
 > which stays ignored. The endpoints' security group is a sixth group in the trust chain.
+>
+> **A closed default needs an inline rule.** Every egress rule here names a group or a prefix
+> list, so the CDK emits each as a standalone resource and drops its own "disallow all"
+> placeholder from the group. A group with no inline egress is one CloudFormation gives the
+> default allow-all on create (not on update): the template would have been narrowed when
+> updating the deployed stack and open on every fresh deploy. Each module 1 group keeps one
+> inline rule that matches nothing, and a test asserts that inline egress is present and closed.
+> Found by independent verification before any deploy.

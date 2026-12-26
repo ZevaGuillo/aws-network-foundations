@@ -188,12 +188,19 @@ describe('the trust chain', () => {
   test('lets no group allow all outbound traffic', () => {
     // docs/adr/0044-net-m1-egress-is-narrowed.md, revisiting docs/adr/0016. The open egress
     // ADR-0016 recorded is gone; this is the diff that would bring it back.
+    //
+    // A missing inline `SecurityGroupEgress` is NOT closed. CloudFormation gives a group created
+    // with no inline egress the default allow-all, and the standalone egress rules only add to
+    // it — while an update that removes inline rules adds nothing back. The same template would
+    // be narrowed on update and wide open on a fresh create. So every group must carry inline
+    // egress, and none of it may be open.
     const { template } = synth();
 
     for (const group of Object.values(template.findResources('AWS::EC2::SecurityGroup'))) {
-      expect(group.Properties.SecurityGroupEgress ?? []).not.toContainEqual(
-        expect.objectContaining({ CidrIp: '0.0.0.0/0' }),
-      );
+      const inline = group.Properties.SecurityGroupEgress;
+
+      expect(Array.isArray(inline) && inline.length > 0).toBe(true);
+      expect(inline).not.toContainEqual(expect.objectContaining({ CidrIp: '0.0.0.0/0' }));
     }
     expect(egressRules(template).length).toBeGreaterThan(0);
   });
