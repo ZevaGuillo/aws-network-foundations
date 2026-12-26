@@ -98,3 +98,7 @@ notice and synthesis did.
 that point `allowAllOutbound` becomes `false`, egress rules become real, and the assertion above
 has to be narrowed rather than deleted — because the warning it watches for would no longer be
 the right signal.
+
+> **Revisited by [ADR-0044](0044-net-m1-egress-is-narrowed.md), 2026-12-26.** The condition named
+> above is met by design: module 4 adds interface endpoints for `ssm` and `ssmmessages` to `Net-M1`
+> and narrows egress. This record stays accurate for the code as it stands until that change lands.

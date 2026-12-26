@@ -261,13 +261,15 @@ existence assertion, mutation checks on the guards. Real-app synthesis via `bin/
 
 ## 10. The records this module owes
 
+All five written 2026-12-26.
+
 | ADR | Decision |
 |---|---|
-| 0041 | The provider lives in module 3's VPC A, in its own stack; module 3 is never edited |
-| 0042 | The impossible peering is a CLI measurement, never a template resource |
-| 0043 | Module 4 pins its region to VPC A's, by reference |
-| 0044 | `Net-M1` egress is narrowed — revisits ADR-0016 |
-| 0045 | The S3 endpoint policy admits the package repositories — revisits ADR-0008 |
+| [0041](../adr/0041-the-privatelink-provider-is-module-3s-vpc-a.md) | The provider lives in module 3's VPC A, in its own stack; module 3 is never edited |
+| [0042](../adr/0042-the-impossible-peering-is-measured-by-hand.md) | The impossible peering is a CLI measurement, never a template resource |
+| [0043](../adr/0043-module-4-pins-its-region-to-vpc-a.md) | Module 4 pins its region to VPC A's, by reference |
+| [0044](../adr/0044-net-m1-egress-is-narrowed.md) | `Net-M1` egress is narrowed — revisits ADR-0016 |
+| [0045](../adr/0045-the-s3-endpoint-policy-admits-the-package-repositories.md) | The S3 endpoint policy admits the package repositories — revisits ADR-0008 |
 
 ---
 

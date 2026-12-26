@@ -51,3 +51,8 @@ creates; anything added by hand does not get it automatically.
 **Opens.** An endpoint accepts a policy, which is the basis for a later demonstration:
 restricting the endpoint to a single bucket and observing the resulting `AccessDenied`. That
 work belongs to module 4; the endpoint being here is what makes it reachable.
+
+> **Revisited by [ADR-0045](0045-the-s3-endpoint-policy-admits-the-package-repositories.md),
+> 2026-12-26.** The policy demonstration has a trap this record did not name: Amazon Linux 2023's
+> package repositories are S3 buckets reached through this endpoint, so a one-bucket policy breaks
+> boot. ADR-0045 decides the policy.
