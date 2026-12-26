@@ -1,5 +1,9 @@
 *.js
 !jest.config.js
+# Hand-written JavaScript that the stack embeds in user data — source, not tsc output. The rule
+# above once swallowed lib/app/server.js, and the application existed on one machine only.
+# test/module1-compute.test.ts fails if this exception is ever lost.
+!lib/app/*.js
 *.d.ts
 node_modules
 
