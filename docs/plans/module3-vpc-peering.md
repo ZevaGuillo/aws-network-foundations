@@ -158,22 +158,23 @@ Adding this dependency (Net-M3-B -> Net-M3-A/Pcx.Ref) would create a cyclic refe
 The acyclic shape puts the requester on the side that can afford to know everything, and gives the
 accepter's routes their own stack. Three stacks, deployed in order.
 
-### `weak` does not reach across a region, and what replaces it costs something
+### `weak` does reach across a region — corrected 2026-12-25
 
 `cdk.json` sets `@aws-cdk/core:defaultCrossStackReferences: "weak"`, which produces
 `Fn::GetStackOutput` instead of an export/import pair. ADR-0014 verified that mechanism in
 synthesized output and chose it partly on the strength of having no export lock.
 
-**`Fn::GetStackOutput` is same-region.** A cross-region reference in the CDK is a different
-mechanism entirely: `crossRegionReferences: true` on the stack props, which writes the producing
-value into an SSM parameter in the producing region and reads it back through a **custom resource
-backed by a Lambda function** in the consuming region. That is deployed infrastructure — functions,
-roles, log groups — appearing in a networking module that otherwise declares none, and it runs
-during every deploy and every destroy.
+> **As first written, this section was wrong.** It said *"`Fn::GetStackOutput` is same-region"*,
+> and that crossing a region therefore meant `crossRegionReferences: true` and a Lambda-backed
+> custom resource, or a context handoff in two manual passes. Synthesizing the case on
+> `aws-cdk-lib` 2.269.0 showed otherwise: under `weak` the cross-region reference is
+> `Fn::GetStackOutput` with a `Region` argument and no extra resources at all. The Lambda belongs
+> to the `strong` mode, which this repository does not use. The evidence and the decision are in
+> [ADR-0037](../adr/0037-three-stacks-and-weak-cross-region-references.md).
 
-That cost is real enough that the alternative stays open: pass the peering id in by CDK context and
-deploy in two passes, which trades the Lambda for a manual step and a value that is not held by
-anything. Both options are written out in §11; neither is chosen here.
+What `weak` still costs across a region is what it costs inside one, plus one thing: the value is
+read when the consuming stack deploys and not tracked afterwards, so a replaced peering connection
+leaves the other region's route pointing at the old one until that stack is deployed again.
 
 ---
 
@@ -323,20 +324,23 @@ happened is indistinguishable from a measurement six months later.
 
 | # | Title | Why it is owed |
 |---|---|---|
-| 0037 | Three stacks and the cross-region reference mechanism | Deferred here by name in ADR-0014's *"What it does not decide"*. Blocked on §11's first open question |
-| 0038 | No NAT Gateway in module 3 | §6 is a reversal of the default module 1 set in ADR-0006, for a reason specific to this module. ADR-0006 is parameterized, so this is a per-module value, not a contradiction |
-| 0039 | The third VPC, and why it sits in B's region | §3. The confound argument is the whole content |
+| [0037](../adr/0037-three-stacks-and-weak-cross-region-references.md) | Three stacks and the cross-region reference mechanism | Deferred here by name in ADR-0014's *"What it does not decide"*. **Written** — §11's first question resolved by synthesis |
+| [0038](../adr/0038-no-nat-gateway-in-module-3.md) | No NAT Gateway in module 3 | §6 is a reversal of the default module 1 set in ADR-0006, for a reason specific to this module. ADR-0006 is parameterized, so this is a per-module value, not a contradiction. **Written** |
+| [0039](../adr/0039-the-third-vpc-sits-in-b-region.md) | The third VPC, and why it sits in B's region | §3. The confound argument is the whole content. **Written** |
+| [0040](../adr/0040-module-3-pins-its-regions.md) | Module 3 pins its regions | Found while planning the implementation: `resolveEnvironment` reads one region from the CLI, and this module needs two fixed ones. **Written** |
 
-Numbers are reserved, not written. The index in `docs/adr/README.md` stops at 0036.
+All four were written on 2026-12-25, before any module 3 code.
 
 ---
 
 ## 11. Open questions, carried not buried
 
-**1. `crossRegionReferences` or a context handoff.** §4 writes out both. The first is one
-`cdk deploy` and a Lambda-backed custom resource in a module that declares no compute; the second
-is two passes, a value passed by hand, and nothing holding it true. This blocks ADR-0037 and it is
-not a question this plan should answer alone.
+**1. ~~`crossRegionReferences` or a context handoff.~~ Resolved 2026-12-25 — neither.** The
+question rested on `Fn::GetStackOutput` being same-region, and it is not: under `weak` the CDK
+emits it with a `Region` argument and no Lambda. Decided in
+[ADR-0037](../adr/0037-three-stacks-and-weak-cross-region-references.md). What remains open is
+narrower and moves to the first deploy: that CloudFormation resolves the reference across regions
+in practice, not only in documentation.
 
 **2. Does CloudFormation auto-accept a same-account cross-region peering?** Carried as *expected,
 not verified*. The `AWS::EC2::VPCPeeringConnection` resource accepts automatically within one
