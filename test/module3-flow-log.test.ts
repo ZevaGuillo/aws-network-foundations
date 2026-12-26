@@ -1,5 +1,4 @@
 import { Match } from 'aws-cdk-lib/assertions';
-import { MODULE_3_FLOW_LOGS } from '../lib/config';
 import { synthModule3 } from './support/synth';
 
 /**
@@ -27,13 +26,21 @@ describe('module 3 flow log', () => {
   });
 
   test('takes module 3’s own evidence window, not module 2’s', () => {
-    const { templates } = synthModule3();
+    // Today both modules hold the same values (7 days, 60 s), so asserting module 3's numbers on
+    // the template cannot tell module 3's config from module 2's default — that version of this
+    // test passed with the props deleted. Instead, module 3's config is replaced by values module
+    // 2 does not use, and the template must carry those.
+    jest.isolateModules(() => {
+      jest.doMock('../lib/config', () => ({
+        ...jest.requireActual('../lib/config'),
+        MODULE_3_FLOW_LOGS: { retentionDays: 3, aggregationIntervalSeconds: 600 },
+      }));
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      const isolated = require('./support/synth') as typeof import('./support/synth');
+      const { templates } = isolated.synthModule3();
 
-    templates.bc.hasResourceProperties('AWS::Logs::LogGroup', {
-      RetentionInDays: MODULE_3_FLOW_LOGS.retentionDays,
-    });
-    templates.bc.hasResourceProperties('AWS::EC2::FlowLog', {
-      MaxAggregationInterval: MODULE_3_FLOW_LOGS.aggregationIntervalSeconds,
+      templates.bc.hasResourceProperties('AWS::Logs::LogGroup', { RetentionInDays: 3 });
+      templates.bc.hasResourceProperties('AWS::EC2::FlowLog', { MaxAggregationInterval: 600 });
     });
   });
 

@@ -114,6 +114,17 @@ describe('module 3 probes', () => {
     }
   });
 
+  test('no probe admits an address outside module 3', () => {
+    // The rules above prove the right ranges are admitted; this proves nothing else is. Without
+    // it, opening a probe to 0.0.0.0/0 left every test green (found by the independent verifier).
+    // Existence first: zero CIDR rules would pass vacuously.
+    const ranges = Object.values(RANGES) as string[];
+    const byCidr = probes().all.flatMap(ingressRules).filter((r) => r.CidrIp !== undefined);
+
+    expect(byCidr.length).toBeGreaterThanOrEqual(12);
+    expect(byCidr.filter((r) => !ranges.includes(r.CidrIp as string))).toEqual([]);
+  });
+
   test('no security group reference crosses a stack boundary — A1', () => {
     // A security group cannot be referenced across an inter-region peering. The CDK does not
     // know that: it synthesizes the reference as a weak Fn::GetStackOutput without complaint, and
