@@ -3,7 +3,7 @@ import { Template } from 'aws-cdk-lib/assertions';
 import { Module1Stack, Module1StackProps } from '../../lib/module1-stack';
 import { Module2Stack, Module2StackProps } from '../../lib/module2-stack';
 import { Module3ARoutesStack, Module3AStack, Module3BcStack } from '../../lib/module3-stack';
-import { Module4ProviderStack } from '../../lib/module4-stack';
+import { Module4ConsumerStack, Module4ProviderStack } from '../../lib/module4-stack';
 import { MODULE_3_REGIONS } from '../../lib/config';
 
 export interface Synthesized {
@@ -175,7 +175,8 @@ export interface SynthesizedModule4 {
   /** Module 3's stacks as they synthesize with module 4 in the same app — for the guard. */
   readonly module3: SynthesizedModule3;
   readonly provider: Module4ProviderStack;
-  readonly templates: { readonly provider: Template };
+  readonly consumer: Module4ConsumerStack;
+  readonly templates: { readonly provider: Template; readonly consumer: Template };
 }
 
 /**
@@ -192,10 +193,15 @@ export function synthModule4(): SynthesizedModule4 {
     vpcA: m3.a.vpcA,
     probeA: m3.a.probeA,
   });
+  const consumer = new Module4ConsumerStack(app, 'TestStackM4', {
+    env: { account: TEST_ACCOUNT, region: MODULE_3_REGIONS.a },
+    endpointService: provider.endpointService,
+  });
 
   return {
     module3: { ...m3, templates: module3Templates(m3) },
     provider,
-    templates: { provider: Template.fromStack(provider) },
+    consumer,
+    templates: { provider: Template.fromStack(provider), consumer: Template.fromStack(consumer) },
   };
 }
