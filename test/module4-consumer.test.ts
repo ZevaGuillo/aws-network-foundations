@@ -1,4 +1,5 @@
 import { IPV4_ADDRESS_PLAN, MODULE_3_PROBE, MODULE_4_CLIENT } from '../lib/config';
+import { describeModule4Absences } from './support/module4-absences';
 import { synthModule4 } from './support/synth';
 
 /**
@@ -135,9 +136,11 @@ describe('Net-M4 — the client', () => {
   });
 
   test('requires IMDSv2', () => {
-    template.hasResourceProperties('AWS::EC2::LaunchTemplate', {
-      LaunchTemplateData: { MetadataOptions: { HttpTokens: 'required' } },
-    });
+    const launchTemplate = only('AWS::EC2::LaunchTemplate');
+
+    expect(launchTemplate.properties.LaunchTemplateData).toEqual(
+      expect.objectContaining({ MetadataOptions: expect.objectContaining({ HttpTokens: 'required' }) }),
+    );
   });
 
   test('admits SSH only from its Instance Connect Endpoint’s group', () => {
@@ -157,19 +160,4 @@ describe('Net-M4 — the client', () => {
   });
 });
 
-describe('Net-M4 — what it must not contain', () => {
-  test('anchors: the stack has resources to be absent from', () => {
-    template.resourceCountIs('AWS::EC2::VPC', 1);
-  });
-
-  test.each([
-    ['AWS::EC2::VPCPeeringConnection', 'ADR-0042: the impossible peering is measured by hand'],
-    ['AWS::EC2::Route', 'nothing routes toward A; the endpoint is local to the subnet'],
-    ['AWS::EC2::NatGateway', 'no egress'],
-    ['AWS::EC2::EIP', 'no egress'],
-    ['AWS::EC2::InternetGateway', 'no egress'],
-    ['AWS::Lambda::Function', 'no restrictDefaultSecurityGroup custom resource'],
-  ])('no %s (%s)', (type) => {
-    template.resourceCountIs(type, 0);
-  });
-});
+describeModule4Absences('Net-M4', template, 'AWS::EC2::VPC');
