@@ -2,8 +2,9 @@
 import * as cdk from 'aws-cdk-lib/core';
 import { Module1Stack } from '../lib/module1-stack';
 import { Module2Stack } from '../lib/module2-stack';
-import { MODULE_2_NACL } from '../lib/config';
-import { resolveEnvironment } from '../lib/environment';
+import { Module3ARoutesStack, Module3AStack, Module3BcStack } from '../lib/module3-stack';
+import { MODULE_2_NACL, MODULE_3_PEERING, MODULE_3_REGIONS } from '../lib/config';
+import { resolveEnvironment, resolvePinnedEnvironment } from '../lib/environment';
 
 const app = new cdk.App();
 
@@ -61,4 +62,39 @@ new Module2Stack(app, 'Net-M2', {
   deniedSources: MODULE_2_NACL.deniedSources,
   openEphemeralEgress: MODULE_2_NACL.openEphemeralEgress,
   env: resolveEnvironment(process.env),
+});
+
+/**
+ * Module 3 — three VPCs in two regions, two peering connections, and the routes whose absence is
+ * the experiment. Three stacks, because a stack is one region and the A↔B routes close a
+ * reference cycle (docs/adr/0037-three-stacks-and-weak-cross-region-references.md).
+ *
+ * Each takes its region from `MODULE_3_REGIONS`, not from the CLI: the regions are the experiment,
+ * and `CDK_DEFAULT_REGION` is not read for them (docs/adr/0040-module-3-pins-its-regions.md). The
+ * account still comes from the CLI, as for modules 1 and 2.
+ *
+ * Every value passed between them crosses as a weak `Fn::GetStackOutput` — two of them across a
+ * region. Nothing stops `Net-M3-A` being destroyed while the others still use it, and the
+ * peering id is read by `Net-M3-A-Routes` once, at deploy: the deploy order is A → BC → A-Routes
+ * and the destroy order is the reverse, and only the README holds that.
+ */
+const m3a = new Module3AStack(app, 'Net-M3-A', {
+  env: resolvePinnedEnvironment(MODULE_3_REGIONS.a, process.env),
+});
+
+/**
+ * `declareReturnRoute` threads `MODULE_3_PEERING`'s value through explicitly, for the reason
+ * `Net-M2` threads `openEphemeralEgress`: experiment P1 is then a one-line edit in
+ * `lib/config.ts`, not a second place to remember this call exists.
+ */
+const m3bc = new Module3BcStack(app, 'Net-M3-BC', {
+  vpcA: m3a.vpcA.vpc,
+  declareReturnRoute: MODULE_3_PEERING.declareReturnRoute,
+  env: resolvePinnedEnvironment(MODULE_3_REGIONS.b, process.env),
+});
+
+new Module3ARoutesStack(app, 'Net-M3-A-Routes', {
+  subnetA: m3a.vpcA.subnet,
+  peeringAb: m3bc.peeringAb.connection,
+  env: resolvePinnedEnvironment(MODULE_3_REGIONS.a, process.env),
 });
