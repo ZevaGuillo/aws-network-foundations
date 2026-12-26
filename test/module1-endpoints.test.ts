@@ -87,3 +87,55 @@ describe('Net-M1 — Systems Manager interface endpoints', () => {
     ]);
   });
 });
+
+describe('Net-M1 — the S3 gateway endpoint policy', () => {
+  /**
+   * docs/adr/0045-the-s3-endpoint-policy-admits-the-package-repositories.md, as corrected on
+   * 2026-12-26: there is no demonstration bucket. The policy admits the one bucket the instances
+   * depend on — Amazon Linux 2023's package repository — and everything else is denied by
+   * omission, which is the `AccessDenied` the N2 run measures.
+   */
+  function s3PolicyOf(t: Template): { Statement: Array<Record<string, unknown>> } {
+    const gateways = Object.values(t.findResources('AWS::EC2::VPCEndpoint')).filter(
+      (endpoint) => endpoint.Properties.VpcEndpointType === 'Gateway',
+    );
+    expect(gateways).toHaveLength(1);
+    return gateways[0].Properties.PolicyDocument;
+  }
+
+  const repositoryBucket = (region: string) => `al2023-repos-${region}-de612dc2`;
+
+  test('has exactly one statement, an allow', () => {
+    const { Statement } = s3PolicyOf(template);
+
+    expect(Statement).toHaveLength(1);
+    expect(Statement[0].Effect).toBe('Allow');
+  });
+
+  test('allows reading the Amazon Linux repository bucket, the bucket and its objects', () => {
+    // Without it every boot hangs in `dnf install -y nodejs`, silently (N2's trap).
+    const [statement] = s3PolicyOf(template).Statement;
+    const resources = JSON.stringify(statement.Resource);
+
+    expect([statement.Action].flat().sort()).toEqual(['s3:GetObject', 's3:ListBucket']);
+    expect(resources).toContain(`:s3:::${repositoryBucket('us-east-1')}"`);
+    expect(resources).toContain(`:s3:::${repositoryBucket('us-east-1')}/*"`);
+    expect([statement.Resource].flat()).toHaveLength(2);
+  });
+
+  test('admits any principal, because dnf reads the repository anonymously', () => {
+    const [statement] = s3PolicyOf(template).Statement;
+
+    expect(JSON.stringify(statement.Principal)).toMatch(/^("\*"|\{"AWS":"\*"\})$/);
+  });
+
+  test('builds the repository bucket name from the stack region, never a literal', () => {
+    // `Net-M1` follows the CLI region. A literal `us-east-1` would work here and break every
+    // boot anywhere else.
+    const elsewhere = synth({ env: { account: '123456789012', region: 'eu-west-1' } }).template;
+    const resources = JSON.stringify(s3PolicyOf(elsewhere).Statement[0].Resource);
+
+    expect(resources).toContain(repositoryBucket('eu-west-1'));
+    expect(resources).not.toContain('us-east-1');
+  });
+});

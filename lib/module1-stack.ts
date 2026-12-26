@@ -203,8 +203,12 @@ export class Module1Stack extends cdk.Stack {
        *
        * The caveat belongs next to the numbers: this removes the data charge, not the NAT's
        * ~$32/month existence charge. The NAT is still required for everything that is not S3
-       * or DynamoDB — the package installs above, OS updates, third-party APIs. The endpoint
-       * narrows what flows through the NAT; it does not remove it.
+       * or DynamoDB — third-party APIs, anything outside AWS. The endpoint narrows what flows
+       * through the NAT; it does not remove it.
+       *
+       * Corrected in module 4: the package installs were listed here as NAT traffic, but Amazon
+       * Linux 2023's repositories are S3 buckets, so `dnf` goes through this endpoint. Module 4
+       * gives the endpoint a policy that must admit them (docs/adr/0045).
        *
        * See docs/adr/0008-s3-gateway-endpoint.md.
        */
@@ -264,6 +268,10 @@ export class Module1Stack extends cdk.Stack {
     this.serviceEndpoints = new ServiceEndpoints(this, 'ServiceEndpoints', {
       vpc: this.vpc,
       securityGroup: this.securityGroups.endpoints,
+      // Created by the VPC from `gatewayEndpoints` above, under the id `S3`. Read back rather
+      // than re-created with `addGatewayEndpoint`, so its logical id and its documented
+      // declaration stay where layer 1 put them.
+      s3Gateway: this.vpc.node.findChild('S3') as ec2.GatewayVpcEndpoint,
     });
 
     this.loadBalancers = new LoadBalancers(this, 'LoadBalancers', {
