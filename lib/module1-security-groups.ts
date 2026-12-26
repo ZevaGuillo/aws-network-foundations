@@ -54,12 +54,19 @@ export interface SecurityGroupsProps {
    * layer describes who may reach what, and it has no business knowing what a certificate is.
    */
   readonly publicPort: number;
+
+  /**
+   * The S3 managed prefix list of the stack's region: the destination the gateway endpoint's
+   * route catches, and the one HTTPS destination the tiers have outside the VPC. Looked up by
+   * the stack, because this layer has no business knowing how a region names it.
+   */
+  readonly s3PrefixList: ec2.IPrefixList;
 }
 
 /**
  * Module 1, layer 2 — the trust chain.
  *
- * Five security groups where each one names the previous **by identity** rather than by
+ * Five security groups (six since module 4) where each one names the previous **by identity** rather than by
  * address. A rule can name a CIDR block or another security group; naming a CIDR breaks when an
  * instance moves and means nothing when two tiers share a subnet, while naming a group
  * describes the architecture instead of the addressing and stays true from two instances to
@@ -79,8 +86,12 @@ export interface SecurityGroupsProps {
  *                              v
  *                           backend <--22-- eice
  *
- * See docs/adr/0015-reference-security-groups-by-identity.md and
- * docs/adr/0016-ingress-only-while-egress-stays-open.md.
+ * Egress mirrors the chain since module 4 Part 2, plus HTTPS from both tiers to the Systems
+ * Manager endpoints and the S3 prefix list.
+ *
+ * See docs/adr/0015-reference-security-groups-by-identity.md,
+ * docs/adr/0016-ingress-only-while-egress-stays-open.md and
+ * docs/adr/0044-net-m1-egress-is-narrowed.md.
  */
 export class SecurityGroups extends Construct {
   /** Faces the internet. Layer 3 attaches the external load balancer to it. */
@@ -108,25 +119,30 @@ export class SecurityGroups extends Construct {
    */
   public readonly endpoints: ec2.SecurityGroup;
 
+  /** The S3 prefix list the tiers' egress names, as passed in. */
+  public readonly s3PrefixList: ec2.IPrefixList;
+
   constructor(scope: Construct, id: string, props: SecurityGroupsProps) {
     super(scope, id);
 
-    const { vpc, publicPort } = props;
+    const { vpc, publicPort, s3PrefixList } = props;
+    this.s3PrefixList = s3PrefixList;
 
     /**
-     * `allowAllOutbound: true` is the CDK default, restated on every group below under the same
-     * narrow rule as docs/adr/0009-declare-dns-support-explicitly.md: a default may be written
-     * out when it is load-bearing for something outside the file that sets it.
+     * Closed on every group, and every egress rule written out in Phase 3 below
+     * (docs/adr/0044-net-m1-egress-is-narrowed.md).
      *
-     * Setting it to `false` breaks two things without an error message. Instances reach Systems
-     * Manager over HTTPS, so a session simply never establishes. And package installs during
-     * user data hang, which is the same failure layer 1 documented for `PRIVATE_ISOLATED`.
+     * Until module 4 this was `true`, on docs/adr/0016-ingress-only-while-egress-stays-open.md's
+     * reasoning: closing egress with no path to Systems Manager makes sessions fail without an
+     * error, and package installs during boot hang. The Systems Manager interface endpoints
+     * (`lib/module1-endpoints.ts`) are that path, and the package repositories are S3 buckets
+     * behind the gateway endpoint, so both survive a closed default.
      *
-     * Narrowing egress is a real goal and it waits for module 4, where the interface endpoints
-     * exist to make a narrow rule survivable. Until then this value is a decision, not an
-     * oversight — see docs/adr/0016-ingress-only-while-egress-stays-open.md.
+     * Not in any rule, and not needed: the VPC's DNS resolver, the instance metadata service and
+     * the Amazon Time Sync Service are link-local or resolver traffic that security groups do not
+     * filter.
      */
-    const allowAllOutbound = true;
+    const allowAllOutbound = false;
 
     // Phase 1 — five empty groups.
     //
@@ -178,11 +194,11 @@ export class SecurityGroups extends Construct {
     // file next to the group each one touches, it becomes six local facts and stops being
     // readable as a policy.
     //
-    // Every rule is an *ingress* rule, and that is forced rather than chosen. With
-    // `allowAllOutbound` true, `addEgressRule` is silently discarded: zero resources are
-    // emitted, synthesis succeeds, and the rule sits in the source looking effective. A test
-    // asserts the stack synthesizes with no warning annotations, which is the only way that
-    // trap can be caught.
+    // Every rule here is an *ingress* rule; egress is Phase 3. Until module 4 that split was
+    // forced: with `allowAllOutbound` true, `addEgressRule` is silently discarded — zero
+    // resources, clean synthesis, a rule that sits in the source looking effective. A test still
+    // asserts the stack synthesizes with no warning annotations, which catches the flag coming
+    // back on any group.
 
     // The only rule in the chain naming a CIDR, because the internet has no group to name. Its
     // port is whatever the external listener binds, and the two are the same decision: see
@@ -229,5 +245,32 @@ export class SecurityGroups extends Construct {
     // interface endpoints, this is the only path left once egress is narrowed (ADR-0044).
     this.endpoints.addIngressRule(this.frontend, ec2.Port.tcp(PORTS.https), 'SSM Agent, web tier');
     this.endpoints.addIngressRule(this.backend, ec2.Port.tcp(PORTS.https), 'SSM Agent, application tier');
+
+    // Phase 3 — egress, the mirror of Phase 2 plus what the instances need from AWS.
+    //
+    // Every rule names a group or the S3 prefix list, never a CIDR. A group-to-group egress rule
+    // is a standalone `AWS::EC2::SecurityGroupEgress`, for the same no-cycle reason as ingress.
+    // The endpoints' group gets no rule: it only answers.
+
+    // Each balancer reaches its targets. Health checks leave from the balancer's interfaces too,
+    // so without these every target is unhealthy and nothing names a security group.
+    this.externalAlb.addEgressRule(this.frontend, ec2.Port.tcp(PORTS.frontend), 'The web tier');
+    this.internalAlb.addEgressRule(this.backend, ec2.Port.tcp(PORTS.backend), 'The application tier');
+
+    this.frontend.addEgressRule(this.internalAlb, ec2.Port.tcp(PORTS.internal), 'The internal load balancer');
+
+    // Both tiers run the SSM Agent and install a runtime at boot (`dnf install -y nodejs`): HTTPS
+    // to the Systems Manager endpoints, and HTTPS to S3 — the Amazon Linux repositories — through
+    // the gateway endpoint, whose endpoint policy decides which buckets (docs/adr/0045).
+    for (const [tier, name] of [
+      [this.frontend, 'web tier'],
+      [this.backend, 'application tier'],
+    ] as const) {
+      tier.addEgressRule(this.endpoints, ec2.Port.tcp(PORTS.https), `Systems Manager endpoints, ${name}`);
+      tier.addEgressRule(ec2.Peer.prefixList(s3PrefixList.prefixListId), ec2.Port.tcp(PORTS.https), `S3, ${name}`);
+    }
+
+    this.eice.addEgressRule(this.frontend, ec2.Port.tcp(PORTS.ssh), 'SSH to the web tier');
+    this.eice.addEgressRule(this.backend, ec2.Port.tcp(PORTS.ssh), 'SSH to the application tier');
   }
 }

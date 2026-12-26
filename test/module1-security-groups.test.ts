@@ -1,3 +1,4 @@
+import * as cdk from 'aws-cdk-lib/core';
 import { Annotations, Match, Template } from 'aws-cdk-lib/assertions';
 import { PORTS, publicPort } from '../lib/module1-security-groups';
 import { synth } from './support/synth';
@@ -35,6 +36,52 @@ function rulesInto(template: Template, groupLogicalId: string) {
       from: rule.Properties.SourceSecurityGroupId?.['Fn::GetAtt']?.[0] as string | undefined,
       port: rule.Properties.FromPort as number,
     }));
+}
+
+interface EgressRule {
+  /** Logical id of the group the rule leaves from. */
+  readonly from: string;
+  /** `group:<logical id>`, `prefix-list:<id>`, or `cidr:<block>`. */
+  readonly to: string;
+  readonly protocol: string;
+  readonly port: number;
+}
+
+/**
+ * Every egress rule in the template, inline or standalone, except the placeholder the CDK writes
+ * into a group with `allowAllOutbound: false` and no rule of its own — a rule to
+ * `255.255.255.255/32` that matches nothing and means "no egress".
+ */
+function egressRules(template: Template): EgressRule[] {
+  const destination = (properties: Record<string, any>): string =>
+    properties.DestinationSecurityGroupId
+      ? `group:${properties.DestinationSecurityGroupId['Fn::GetAtt'][0]}`
+      : properties.DestinationPrefixListId
+        ? `prefix-list:${properties.DestinationPrefixListId}`
+        : `cidr:${properties.CidrIp}`;
+
+  const standalone = Object.values(template.findResources('AWS::EC2::SecurityGroupEgress')).map(
+    ({ Properties: properties }) => ({
+      from: properties.GroupId['Fn::GetAtt'][0] as string,
+      to: destination(properties),
+      protocol: properties.IpProtocol as string,
+      port: properties.FromPort as number,
+    }),
+  );
+
+  const inline = Object.entries(template.findResources('AWS::EC2::SecurityGroup')).flatMap(
+    ([logicalId, group]) =>
+      ((group.Properties.SecurityGroupEgress ?? []) as Record<string, any>[])
+        .filter((rule) => rule.CidrIp !== '255.255.255.255/32')
+        .map((rule) => ({
+          from: logicalId,
+          to: destination(rule),
+          protocol: rule.IpProtocol as string,
+          port: rule.FromPort as number,
+        })),
+  );
+
+  return [...standalone, ...inline];
 }
 
 describe('the trust chain', () => {
@@ -138,16 +185,87 @@ describe('the trust chain', () => {
     expect(rulesInto(template, endpoints)).toHaveLength(2);
   });
 
-  test('leaves every group with the allow-all egress it was given', () => {
-    // Records docs/adr/0016 in the template. Narrowing egress is a real goal that waits for
-    // module 4's interface endpoints; until then this makes tightening it a visible diff.
+  test('lets no group allow all outbound traffic', () => {
+    // docs/adr/0044-net-m1-egress-is-narrowed.md, revisiting docs/adr/0016. The open egress
+    // ADR-0016 recorded is gone; this is the diff that would bring it back.
     const { template } = synth();
 
     for (const group of Object.values(template.findResources('AWS::EC2::SecurityGroup'))) {
-      expect(group.Properties.SecurityGroupEgress).toEqual([
-        expect.objectContaining({ CidrIp: '0.0.0.0/0', IpProtocol: '-1' }),
-      ]);
+      expect(group.Properties.SecurityGroupEgress ?? []).not.toContainEqual(
+        expect.objectContaining({ CidrIp: '0.0.0.0/0' }),
+      );
     }
+    expect(egressRules(template).length).toBeGreaterThan(0);
+  });
+
+  test('names a group or the S3 prefix list, on one TCP port, in every egress rule', () => {
+    // An egress rule to a CIDR would be the chain becoming address-based on the way out, which
+    // is the same drift ADR-0015 forbids on the way in.
+    for (const rule of egressRules(synth().template)) {
+      expect(rule.to).toMatch(/^(group:|prefix-list:)/);
+      expect(rule.protocol).toBe('tcp');
+      expect(typeof rule.port).toBe('number');
+    }
+  });
+
+  test('writes out egress per tier, exactly', () => {
+    /**
+     * The whole outbound policy of the module, readable here because it is finally written down.
+     *
+     * Each balancer reaches its targets, health checks included. Each tier that boots and runs
+     * the agent reaches the Systems Manager endpoints and the S3 prefix list on 443 — the
+     * package repositories are S3 buckets behind the gateway endpoint (docs/adr/0045). The web
+     * tier reaches the internal balancer. The Instance Connect Endpoint reaches the two tiers on
+     * SSH. The endpoints' group sends nothing.
+     *
+     * A destination missing here fails without an error: a target that never turns healthy, a
+     * session that never opens, a boot that hangs in `dnf`. The N1 run measures that it does not.
+     */
+    const { stack, template } = synth();
+    const id = (fragment: string) => `group:${groupIdFor(template, fragment)}`;
+    const s3 = `prefix-list:${stack.securityGroups.s3PrefixList.prefixListId}`;
+    const outOf = (fragment: string) =>
+      egressRules(template)
+        .filter((rule) => rule.from === groupIdFor(template, fragment))
+        .map(({ to, port }) => ({ to, port }));
+
+    expect(outOf('External load balancer')).toEqual([{ to: id('Web tier'), port: PORTS.frontend }]);
+    expect(outOf('Web tier')).toEqual(
+      expect.arrayContaining([
+        { to: id('Internal load balancer'), port: PORTS.internal },
+        { to: id('Systems Manager interface endpoints'), port: PORTS.https },
+        { to: s3, port: PORTS.https },
+      ]),
+    );
+    expect(outOf('Web tier')).toHaveLength(3);
+    expect(outOf('Internal load balancer')).toEqual([{ to: id('Application tier'), port: PORTS.backend }]);
+    expect(outOf('Application tier')).toEqual(
+      expect.arrayContaining([
+        { to: id('Systems Manager interface endpoints'), port: PORTS.https },
+        { to: s3, port: PORTS.https },
+      ]),
+    );
+    expect(outOf('Application tier')).toHaveLength(2);
+    expect(outOf('Instance Connect Endpoint')).toEqual(
+      expect.arrayContaining([
+        { to: id('Web tier'), port: PORTS.ssh },
+        { to: id('Application tier'), port: PORTS.ssh },
+      ]),
+    );
+    expect(outOf('Instance Connect Endpoint')).toHaveLength(2);
+    expect(outOf('Systems Manager interface endpoints')).toEqual([]);
+  });
+
+  test('looks the S3 prefix list up by its regional name', () => {
+    // Its id differs per region and CloudFormation cannot resolve it, so the CDK looks it up at
+    // synthesis and caches it in cdk.context.json, which this repository ignores (ADR-0010).
+    // Under jest there is no cache: the lookup is recorded as missing context, by name.
+    const { stack } = synth();
+    const missing = (stack.node.root as cdk.App).synth().manifest.missing ?? [];
+
+    expect(missing.map((entry) => entry.key)).toContainEqual(
+      expect.stringContaining('PrefixListName=com.amazonaws.us-east-1.s3'),
+    );
   });
 
   test('synthesizes without a single warning annotation', () => {
@@ -161,8 +279,13 @@ describe('the trust chain', () => {
      *   Ignoring Egress rule since 'allowAllOutbound' is set to true
      *   [ack: @aws-cdk/aws-ec2:ipv4IgnoreEgressRule]
      *
-     * Verified in both directions: zero as the layer is written, exactly one the moment an
-     * `addEgressRule` call is added.
+     * Verified in both directions while egress stayed open: zero as the layer was written,
+     * exactly one the moment an `addEgressRule` call was added.
+     *
+     * Narrowed, not deleted, when module 4 closed egress (docs/adr/0044, as docs/adr/0016 asked).
+     * Every group now sets `allowAllOutbound: false`, so the rules are emitted; what this still
+     * catches is the flag flipping back to `true` on any group, which would silently discard
+     * every egress rule written for it.
      *
      * Deliberately broad — any CDK warning fails this suite, not only that one. For a
      * repository this size that is a feature. If an unrelated warning ever appears and is

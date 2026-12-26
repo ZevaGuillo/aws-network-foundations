@@ -231,6 +231,13 @@ export class Module1Stack extends cdk.Stack {
     this.securityGroups = new SecurityGroups(this, 'SecurityGroups', {
       vpc: this.vpc,
       publicPort: this.publicPort,
+      // CloudFormation cannot resolve a managed prefix list's id, and it differs per region, so
+      // the CDK looks it up at synthesis. That needs a concrete region, which `Net-M1` has: the
+      // CLI resolves it (docs/adr/0010). The value is cached in cdk.context.json, which this
+      // repository ignores because its keys carry the account id.
+      s3PrefixList: ec2.PrefixList.fromLookup(this, 'S3PrefixList', {
+        prefixListName: `com.amazonaws.${this.region}.s3`,
+      }),
     });
 
     /**
