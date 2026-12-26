@@ -30,12 +30,25 @@ const AGGREGATION: Record<FlowLogAggregationSeconds, ec2.FlowLogMaxAggregationIn
 export interface FlowLogsProps {
   /** The VPC the flow log is attached to, via `FlowLogResourceType.fromVpc`. */
   readonly vpc: ec2.IVpc;
+
+  /**
+   * How long the evidence lives. Defaults to `MODULE_2_FLOW_LOGS.retentionDays`, which is what
+   * module 2 renders; module 3 passes its own so one module's window cannot move the other's.
+   */
+  readonly retentionDays?: FlowLogRetentionDays;
+
+  /** Defaults to `MODULE_2_FLOW_LOGS.aggregationIntervalSeconds`, on the same reasoning. */
+  readonly aggregationIntervalSeconds?: FlowLogAggregationSeconds;
 }
 
 /**
- * The evidence flow log: minimal, disposable, and scoped to module 2's own measurements.
+ * The evidence flow log: minimal, disposable, and scoped to one module's own measurements.
  * Module 5 owns durable observability separately — see
  * docs/adr/0035-the-flow-log-is-disposable-evidence.md.
+ *
+ * Written for module 2 and reused by module 3 on VPC B, where it is the instrument of E3. The
+ * values each module reads are props; module 2's are the defaults, so `Net-M2` renders exactly
+ * what it rendered before module 3 existed (test/module2-flow-logs.test.ts).
  */
 export class FlowLogs extends Construct {
   /**
@@ -56,10 +69,14 @@ export class FlowLogs extends Construct {
   constructor(scope: Construct, id: string, props: FlowLogsProps) {
     super(scope, id);
 
-    const { vpc } = props;
+    const {
+      vpc,
+      retentionDays = MODULE_2_FLOW_LOGS.retentionDays,
+      aggregationIntervalSeconds = MODULE_2_FLOW_LOGS.aggregationIntervalSeconds,
+    } = props;
 
     this.logGroup = new logs.LogGroup(this, 'LogGroup', {
-      retention: RETENTION[MODULE_2_FLOW_LOGS.retentionDays],
+      retention: RETENTION[retentionDays],
 
       // Disposable evidence, not a durable record. Without this, the default log group
       // survives `cdk destroy Net-M2` and keeps billing storage — see this field's own comment
@@ -71,7 +88,7 @@ export class FlowLogs extends Construct {
       resourceType: ec2.FlowLogResourceType.fromVpc(vpc),
       destination: ec2.FlowLogDestination.toCloudWatchLogs(this.logGroup),
       trafficType: ec2.FlowLogTrafficType.ALL,
-      maxAggregationInterval: AGGREGATION[MODULE_2_FLOW_LOGS.aggregationIntervalSeconds],
+      maxAggregationInterval: AGGREGATION[aggregationIntervalSeconds],
 
       // The default log format carries neither `pkt-dstaddr` nor `flow-direction`, and both are
       // what make a NACL REJECT direction-attributable rather than just a count. Built from the

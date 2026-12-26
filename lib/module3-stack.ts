@@ -1,7 +1,8 @@
 import * as cdk from 'aws-cdk-lib/core';
 import * as ec2 from 'aws-cdk-lib/aws-ec2';
 import { Construct } from 'constructs';
-import { IPV4_ADDRESS_PLAN, MODULE_3_PEERING, MODULE_3_REGIONS } from './config';
+import { IPV4_ADDRESS_PLAN, MODULE_3_FLOW_LOGS, MODULE_3_PEERING, MODULE_3_REGIONS } from './config';
+import { FlowLogs } from './module2-flow-logs';
 import { Module3Peering, PeeringRoute } from './module3-peering';
 import { Module3Probe } from './module3-probes';
 import { Module3Vpc } from './module3-vpcs';
@@ -57,6 +58,7 @@ export class Module3BcStack extends cdk.Stack {
   public readonly peeringBc: Module3Peering;
   public readonly probeB: Module3Probe;
   public readonly probeC: Module3Probe;
+  public readonly flowLogB: FlowLogs;
 
   constructor(scope: Construct, id: string, props: Module3BcStackProps) {
     super(scope, id, props);
@@ -65,6 +67,19 @@ export class Module3BcStack extends cdk.Stack {
     this.vpcC = new Module3Vpc(this, 'VpcC', { name: 'c' });
     this.probeB = new Module3Probe(this, 'ProbeB', { vpc: this.vpcB, name: 'b' });
     this.probeC = new Module3Probe(this, 'ProbeC', { vpc: this.vpcC, name: 'c' });
+
+    /**
+     * The instrument of E3, on B because B is where P1's reply is generated and dropped: the log
+     * should show A's SYN arriving as ACCEPT and no reply leaving. Module 2's construct, reused
+     * with module 3's own evidence window (docs/adr/0035-the-flow-log-is-disposable-evidence.md).
+     * Built in this stack, never through `vpc.addFlowLog()`, for the scoping reason that
+     * construct's own comment records.
+     */
+    this.flowLogB = new FlowLogs(this, 'FlowLogB', {
+      vpc: this.vpcB.vpc,
+      retentionDays: MODULE_3_FLOW_LOGS.retentionDays,
+      aggregationIntervalSeconds: MODULE_3_FLOW_LOGS.aggregationIntervalSeconds,
+    });
 
     this.peeringAb = new Module3Peering(this, 'PeeringAb', {
       requester: this.vpcB.vpc,
