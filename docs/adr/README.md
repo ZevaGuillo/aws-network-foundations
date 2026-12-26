@@ -60,5 +60,5 @@ and what it costs). Prices are US East (N. Virginia) list prices at the date of 
 | [0041](0041-the-privatelink-provider-is-module-3s-vpc-a.md) | The PrivateLink provider is module 3's VPC A, in a stack of its own | Accepted | 2026-12-26 |
 | [0042](0042-the-impossible-peering-is-measured-by-hand.md) | The impossible peering is measured by hand, never declared | Accepted | 2026-12-26 |
 | [0043](0043-module-4-pins-its-region-to-vpc-a.md) | Module 4 pins its region to VPC A's, by reference | Accepted (extends 0040) | 2026-12-26 |
-| [0044](0044-net-m1-egress-is-narrowed.md) | `Net-M1` egress is narrowed, through Systems Manager endpoints | Accepted — not yet implemented (revisits 0016) | 2026-12-26 |
-| [0045](0045-the-s3-endpoint-policy-admits-the-package-repositories.md) | The S3 endpoint policy admits the package repositories | Accepted — not yet implemented (revisits 0008) | 2026-12-26 |
+| [0044](0044-net-m1-egress-is-narrowed.md) | `Net-M1` egress is narrowed, through Systems Manager endpoints | Accepted — implemented, not yet deployed (revisits 0016) | 2026-12-26 |
+| [0045](0045-the-s3-endpoint-policy-admits-the-package-repositories.md) | The S3 endpoint policy admits the package repositories | Accepted, corrected 2026-12-26 — implemented, not yet deployed (revisits 0008) | 2026-12-26 |

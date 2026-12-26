@@ -194,6 +194,10 @@ buckets reached through the same gateway endpoint. A policy that allows only "th
 breaks `dnf install -y nodejs` on every new instance, silently. The policy must allow the
 repository buckets too; a test asserts it does.
 
+**Corrected at implementation, 2026-12-26: no demo bucket.** None existed to name. The policy
+admits the repository bucket and nothing else, so the bucket N2 reads for `AccessDenied` is any
+other one — a public bucket read anonymously from an instance (correction on ADR-0045).
+
 ---
 
 ## 6. Cost
@@ -250,12 +254,18 @@ expects to see the L1 `failed` peering for up to two hours.
 
 ---
 
-## 9. Verification — not started
+## 9. Verification — code complete, runs not started
 
 Same discipline as module 3: every task strict RED → GREEN, absence assertions anchored by an
 existence assertion, mutation checks on the guards. Real-app synthesis via `bin/app.ts`
 (`test/app.test.ts`) extended to the two new stacks. **No deploy** is part of the code work; the
 §5 runs are a separate, user-run step, as module 3's are.
+
+**Status, 2026-12-26.** Part 1 merged (PRs #23–#25). Part 2 code complete on
+`feat/module4-part2`: the §8 Part 2 assertions live in `test/module1-endpoints.test.ts` and
+`test/module1-security-groups.test.ts`, each checked by mutation. The S3 prefix list is looked up
+at synthesis, so the module 1 and 2 test helpers now pin a placeholder environment (note on
+ADR-0044). The N0–N2 runs are the user's.
 
 ---
 

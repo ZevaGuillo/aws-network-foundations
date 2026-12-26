@@ -14,7 +14,7 @@ ones that must be made before the first VPC exists, because they cannot be chang
 | 1 | Base network, the security groups, the balancers, then the application | **Layers 1–4 built, deployed and measured** |
 | 2 | Network ACLs over the public subnets, and the flow log that makes their decisions readable | **Built, deployed and measured** |
 | 3 | VPC peering across three VPCs, proving it is not transitive | **Code complete and asserted — not deployed**. Deploy, experiments and evidence next |
-| 4 | PrivateLink between VPCs that cannot be peered | **Part 1 code complete and asserted — not deployed**. Part 2 (`Net-M1` egress) planned — [`docs/plans/module4-privatelink.md`](docs/plans/module4-privatelink.md) |
+| 4 | PrivateLink between VPCs that cannot be peered | **Parts 1 and 2 code complete and asserted — not deployed**. Part 2 narrows `Net-M1`'s egress in place — [`docs/plans/module4-privatelink.md`](docs/plans/module4-privatelink.md) |
 | 5 | Durable observability — the destination the module 2 flow log deliberately is not | Not started |
 
 Module 5 is counted in [ADR-0003](docs/adr/0003-repo-wide-ipv4-addressing-plan.md) but not yet
@@ -71,7 +71,7 @@ CLI from those credentials — they are not variables you export.
 
 ```bash
 npm install
-npm test                 # 172 assertions, no AWS account touched
+npm test                 # 229 assertions, no AWS account touched
 npx cdk synth            # renders the CloudFormation template into cdk.out/
 ```
 
@@ -117,7 +117,7 @@ npx cdk destroy Net-M4 && npx cdk destroy Net-M4-Provider
 
 ## Cost
 
-> **Module 1 costs roughly $93/month sitting completely idle** — about $0.13 an hour, or $3.06 a
+> **Module 1 costs roughly $122/month sitting completely idle** — about $0.17 an hour, or $4.03 a
 > day. Everything in the table below is billed from the moment it is created, and none of it
 > needs a single packet to charge you.
 
@@ -145,7 +145,8 @@ Where the money goes, and what each number is a decision about:
 | Public IPv4 address × 3 | $0.015 | ~$10.95 | Not a resource anyone declared. One rides the NAT Gateway's Elastic IP; the other two are the internet-facing balancer's nodes, one per availability zone |
 | `t3.micro` × 2 | $0.0208 | ~$15.18 | One instance per tier. Nothing here is under load, so the smallest thing that runs an HTTP server is the right size |
 | EBS `gp3` root × 16 GiB | $0.0018 | ~$1.28 | 8 GiB each, inherited from the Amazon Linux 2023 AMI rather than chosen. The one line in this table nobody wrote |
-| **Total** | **~$0.128** | **~$93** | |
+| Interface endpoint × 2 services × 2 zones | $0.04 | ~$29.20 | Added by module 4 Part 2: `ssm` and `ssmmessages`, the path to Systems Manager that lets every security group close its egress. Billed per endpoint per zone — [ADR-0044](docs/adr/0044-net-m1-egress-is-narrowed.md) |
+| **Total** | **~$0.168** | **~$122** | |
 
 The public IPv4 line is the one worth reading twice, because **$0.005 per address per hour**
 arrived on 1 February 2024 and applies whether an address is attached to anything or not. It
