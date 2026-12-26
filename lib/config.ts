@@ -189,6 +189,17 @@ export const MODULE_3_PEERING = {
  * arrived and the answer had nowhere to go". Disposable on the terms ADR-0035 set for module 2,
  * and kept as its own value so a change to one module's evidence window cannot move the other's.
  */
+/**
+ * The probe: one instance per VPC that answers a TCP port with what the AMI already ships. It is
+ * not an application — the plan argues why in §5 — and the port is any unprivileged one nothing
+ * else in the repository uses. Read by the probe's user data and by its security group, so the
+ * two cannot disagree.
+ */
+export const MODULE_3_PROBE = {
+  port: 8000,
+  instanceType: 't3.micro',
+} as const;
+
 export const MODULE_3_FLOW_LOGS = {
   retentionDays: 7,
   aggregationIntervalSeconds: 60,
