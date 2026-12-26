@@ -114,6 +114,17 @@ describe('module 3 probes', () => {
     }
   });
 
+  test('no probe admits an address outside module 3', () => {
+    // The rules above prove the right ranges are admitted; this proves nothing else is. Without
+    // it, opening a probe to 0.0.0.0/0 left every test green (found by the independent verifier).
+    // Existence first: zero CIDR rules would pass vacuously.
+    const ranges = Object.values(RANGES) as string[];
+    const byCidr = probes().all.flatMap(ingressRules).filter((r) => r.CidrIp !== undefined);
+
+    expect(byCidr.length).toBeGreaterThanOrEqual(12);
+    expect(byCidr.filter((r) => !ranges.includes(r.CidrIp as string))).toEqual([]);
+  });
+
   test('no security group reference crosses a stack boundary — A1', () => {
     // A security group cannot be referenced across an inter-region peering. The CDK does not
     // know that: it synthesizes the reference as a weak Fn::GetStackOutput without complaint, and
@@ -162,17 +173,22 @@ describe('module 3 probes', () => {
   test.each(LETTERS)('probe %s carries no permissions — there is nothing it could reach', (letter) => {
     // No NAT and no endpoints (ADR-0038): a managed policy here would be authority with no path
     // to use it, and the first thing to look like a mistake in a review.
+    //
+    // Scoped to the probe's own role. The stack holds other roles with real permissions — the
+    // flow log's, which must write to CloudWatch Logs — and an assertion over every role in the
+    // template would fail on those for a reason that has nothing to do with the probe.
     const template = templateFor(letter, probes().templates);
-    const roles = Object.values(template.findResources('AWS::IAM::Role')) as {
-      Properties: { ManagedPolicyArns?: unknown[]; Policies?: unknown[] };
+    const marker = `Probe${letter.toUpperCase()}Instance`;
+    const roles = Object.entries(template.findResources('AWS::IAM::Role')).filter(([id]) => id.startsWith(marker));
+    const policies = Object.values(template.findResources('AWS::IAM::Policy')) as {
+      Properties: { Roles?: unknown[] };
     }[];
 
-    expect(roles.length).toBeGreaterThan(0);
-    for (const role of roles) {
-      expect(role.Properties.ManagedPolicyArns ?? []).toEqual([]);
-      expect(role.Properties.Policies ?? []).toEqual([]);
-    }
-    template.resourceCountIs('AWS::IAM::Policy', 0);
+    expect(roles).toHaveLength(1);
+    const [roleId, role] = roles[0] as [string, { Properties: { ManagedPolicyArns?: unknown[]; Policies?: unknown[] } }];
+    expect(role.Properties.ManagedPolicyArns ?? []).toEqual([]);
+    expect(role.Properties.Policies ?? []).toEqual([]);
+    expect(policies.filter((p) => JSON.stringify(p.Properties.Roles ?? []).includes(roleId))).toEqual([]);
   });
 
   test.each(LETTERS)('probe %s is named for its module and its letter', (letter) => {

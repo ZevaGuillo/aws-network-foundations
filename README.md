@@ -13,7 +13,7 @@ ones that must be made before the first VPC exists, because they cannot be chang
 |---|---|---|
 | 1 | Base network, the security groups, the balancers, then the application | **Layers 1–4 built, deployed and measured** |
 | 2 | Network ACLs over the public subnets, and the flow log that makes their decisions readable | **Built, deployed and measured** |
-| 3 | VPC peering across three VPCs, proving it is not transitive | **Topology, probes and endpoints built and asserted — not deployed**. Flow log next |
+| 3 | VPC peering across three VPCs, proving it is not transitive | **Code complete and asserted — not deployed**. Deploy, experiments and evidence next |
 | 4 | PrivateLink between VPCs that cannot be peered | Address range reserved |
 | 5 | Durable observability — the destination the module 2 flow log deliberately is not | Not started |
 
@@ -71,7 +71,7 @@ CLI from those credentials — they are not variables you export.
 
 ```bash
 npm install
-npm test                 # 166 assertions, no AWS account touched
+npm test                 # 172 assertions, no AWS account touched
 npx cdk synth            # renders the CloudFormation template into cdk.out/
 ```
 

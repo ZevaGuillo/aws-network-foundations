@@ -1,5 +1,8 @@
+import * as cdk from 'aws-cdk-lib/core';
+import * as ec2 from 'aws-cdk-lib/aws-ec2';
 import { Template } from 'aws-cdk-lib/assertions';
 import { MODULE_2_FLOW_LOGS } from '../lib/config';
+import { FlowLogs } from '../lib/module2-flow-logs';
 import { synthModule2 } from './support/synth';
 
 /**
@@ -52,5 +55,23 @@ describe('FlowLogs', () => {
     const logFormat = flowLog.Properties.LogFormat as string;
     expect(logFormat).toContain('pkt-dstaddr');
     expect(logFormat).toContain('flow-direction');
+  });
+
+  test('without explicit values it renders exactly what MODULE_2_FLOW_LOGS renders', () => {
+    // FlowLogs became reusable for module 3 by taking retention and aggregation as props. The
+    // previous behaviour — module 2's values, read from config — is now the default, and this is
+    // the proof that the default is those values and not merely similar ones.
+    const render = (props: Partial<ConstructorParameters<typeof FlowLogs>[2]>) => {
+      const stack = new cdk.Stack(new cdk.App(), 'S');
+      new FlowLogs(stack, 'FlowLogs', { vpc: new ec2.Vpc(stack, 'Vpc', { natGateways: 0 }), ...props });
+      return Template.fromStack(stack).toJSON();
+    };
+
+    expect(render({})).toEqual(
+      render({
+        retentionDays: MODULE_2_FLOW_LOGS.retentionDays,
+        aggregationIntervalSeconds: MODULE_2_FLOW_LOGS.aggregationIntervalSeconds,
+      }),
+    );
   });
 });
