@@ -7,10 +7,9 @@ import { synthModule2 } from './support/synth';
 /**
  * Module 2 cannot be synthesized alone — its only required props are `vpc` and `publicPort`,
  * both object references into a real `Module1Stack`. This is the first test exercising that
- * wiring, and therefore the first confirmation (or refutation) of design's open question:
- * whether CDK permits a cross-stack reference between two environment-agnostic stacks in the
- * same `App`. See the design's "Open Questions" and the pinned-environment fallback it
- * documents for the day an assertion needs a concrete zone.
+ * wiring. It first ran with both stacks environment-agnostic; since module 4 Part 2 both share
+ * the fixed test environment in test/support/synth.ts, because module 1's S3 prefix-list lookup
+ * needs a concrete region.
  */
 describe('synthModule2', () => {
   test('wires Module2Stack into the same App as a real Module1Stack', () => {

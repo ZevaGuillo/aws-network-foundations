@@ -102,6 +102,12 @@ export class SecurityGroups extends Construct {
    */
   public readonly eice: ec2.SecurityGroup;
 
+  /**
+   * The Systems Manager interface endpoints (module 4 Part 2). Accepts HTTPS from the two tiers
+   * that run the agent, and nothing else. See docs/adr/0044-net-m1-egress-is-narrowed.md.
+   */
+  public readonly endpoints: ec2.SecurityGroup;
+
   constructor(scope: Construct, id: string, props: SecurityGroupsProps) {
     super(scope, id);
 
@@ -160,6 +166,12 @@ export class SecurityGroups extends Construct {
       description: 'EC2 Instance Connect Endpoint: a source for SSH, accepts nothing itself',
     });
 
+    this.endpoints = new ec2.SecurityGroup(this, 'Endpoints', {
+      vpc,
+      allowAllOutbound,
+      description: 'Systems Manager interface endpoints: HTTPS from the web and application tiers',
+    });
+
     // Phase 2 — the chain, in one block.
     //
     // The six rules stay together because the chain is a single decision. Spread across the
@@ -212,5 +224,10 @@ export class SecurityGroups extends Construct {
     );
 
     this.backend.addIngressRule(this.eice, ec2.Port.tcp(PORTS.ssh), 'Instance Connect');
+
+    // Both tiers run the SSM Agent, and the agent reaches Systems Manager over HTTPS. Through the
+    // interface endpoints, this is the only path left once egress is narrowed (ADR-0044).
+    this.endpoints.addIngressRule(this.frontend, ec2.Port.tcp(PORTS.https), 'SSM Agent, web tier');
+    this.endpoints.addIngressRule(this.backend, ec2.Port.tcp(PORTS.https), 'SSM Agent, application tier');
   }
 }

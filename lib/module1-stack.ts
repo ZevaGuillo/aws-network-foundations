@@ -5,6 +5,7 @@ import { MODULE_1_NETWORK } from './config';
 import { SecurityGroups, publicPort } from './module1-security-groups';
 import { LoadBalancers } from './module1-load-balancers';
 import { Compute } from './module1-compute';
+import { ServiceEndpoints } from './module1-endpoints';
 
 export interface Module1StackProps extends cdk.StackProps {
   /**
@@ -59,6 +60,9 @@ export class Module1Stack extends cdk.Stack {
 
   /** Consumed by layer 5, which replaces the fixed instances with auto scaling groups. */
   public readonly compute: Compute;
+
+  /** Module 4 Part 2: the Systems Manager interface endpoints (docs/adr/0044). */
+  public readonly serviceEndpoints: ServiceEndpoints;
 
   /**
    * The port the external listener actually bound: 80 with no certificate, 443 with one.
@@ -250,6 +254,11 @@ export class Module1Stack extends cdk.Stack {
      *
      * The target groups it creates are empty. Layer 5 registers the auto scaling groups.
      */
+    this.serviceEndpoints = new ServiceEndpoints(this, 'ServiceEndpoints', {
+      vpc: this.vpc,
+      securityGroup: this.securityGroups.endpoints,
+    });
+
     this.loadBalancers = new LoadBalancers(this, 'LoadBalancers', {
       vpc: this.vpc,
       securityGroups: this.securityGroups,

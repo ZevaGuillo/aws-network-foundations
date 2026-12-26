@@ -38,19 +38,24 @@ function rulesInto(template: Template, groupLogicalId: string) {
 }
 
 describe('the trust chain', () => {
-  test('is five groups', () => {
-    synth().template.resourceCountIs('AWS::EC2::SecurityGroup', 5);
+  test('is six groups', () => {
+    // Five since layer 2; the sixth is the Systems Manager endpoints' group, added in module 4
+    // Part 2 (docs/adr/0044-net-m1-egress-is-narrowed.md).
+    const groups = Object.keys(synth().template.findResources('AWS::EC2::SecurityGroup'));
+
+    expect(groups).toHaveLength(6);
   });
 
-  test('is six rules, no more and no fewer', () => {
-    // One of the six is the internet rule, which the CDK inlines into the external balancer's
+  test('is eight ingress rules, no more and no fewer', () => {
+    // One of the eight is the internet rule, which the CDK inlines into the external balancer's
     // own SecurityGroupIngress property because a CIDR peer can be inlined without creating a
-    // dependency. The other five name groups and become standalone resources. A rule lost in a
-    // refactor leaves a tier unreachable, and the symptom arrives at deploy time as a target
-    // that never turns healthy.
+    // dependency. The other seven name groups and become standalone resources: the layer 2 five,
+    // and the two tiers reaching the Systems Manager endpoints. A rule lost in a refactor leaves a
+    // tier unreachable, and the symptom arrives at deploy time as a target that never turns
+    // healthy or a session that never opens.
     const { template } = synth();
 
-    template.resourceCountIs('AWS::EC2::SecurityGroupIngress', 5);
+    expect(Object.keys(template.findResources('AWS::EC2::SecurityGroupIngress'))).toHaveLength(7);
     template.hasResourceProperties('AWS::EC2::SecurityGroup', {
       SecurityGroupIngress: Match.arrayWith([Match.objectLike({ CidrIp: '0.0.0.0/0' })]),
     });
@@ -120,6 +125,17 @@ describe('the trust chain', () => {
 
     // The endpoint is a source only. Anything arriving here is a rule pointed the wrong way.
     expect(rulesInto(template, eice)).toEqual([]);
+
+    // The Systems Manager endpoints accept HTTPS from the two tiers that run the agent, and from
+    // nothing else — not the balancers, not the Instance Connect Endpoint.
+    const endpoints = groupIdFor(template, 'Systems Manager interface endpoints');
+    expect(rulesInto(template, endpoints)).toEqual(
+      expect.arrayContaining([
+        { from: frontend, port: PORTS.https },
+        { from: backend, port: PORTS.https },
+      ]),
+    );
+    expect(rulesInto(template, endpoints)).toHaveLength(2);
   });
 
   test('leaves every group with the allow-all egress it was given', () => {

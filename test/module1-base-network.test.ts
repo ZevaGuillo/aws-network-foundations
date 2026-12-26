@@ -101,10 +101,14 @@ describe('base network', () => {
     // two services, and an assertion that only reads `VpcEndpointType: 'Gateway'` stays green
     // if S3 is swapped for DynamoDB — verified by mutation. ADR-0008 argues about S3 traffic
     // with S3 figures, so S3 is what the test has to name.
-    const endpoints = Object.values(synth().template.findResources('AWS::EC2::VPCEndpoint'));
+    //
+    // Gateway endpoints only: module 4 Part 2 adds interface endpoints for Systems Manager, which
+    // test/module1-endpoints.test.ts guards (docs/adr/0044-net-m1-egress-is-narrowed.md).
+    const endpoints = Object.values(synth().template.findResources('AWS::EC2::VPCEndpoint')).filter(
+      (endpoint) => endpoint.Properties.VpcEndpointType === 'Gateway',
+    );
 
     expect(endpoints).toHaveLength(1);
-    expect(endpoints[0].Properties.VpcEndpointType).toBe('Gateway');
     expect(serviceNameOf(endpoints[0])).toMatch(/\.s3$/);
   });
 });
