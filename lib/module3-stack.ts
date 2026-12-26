@@ -60,6 +60,13 @@ export class Module3BcStack extends cdk.Stack {
   public readonly probeC: Module3Probe;
   public readonly flowLogB: FlowLogs;
 
+  /** B↔C, both directions: the control that works in every run. */
+  public readonly routeBToC: PeeringRoute;
+  public readonly routeCToB: PeeringRoute;
+
+  /** B's half of A↔B. Absent when `declareReturnRoute` is `false` — that absence is P1. */
+  public readonly routeBToA?: PeeringRoute;
+
   constructor(scope: Construct, id: string, props: Module3BcStackProps) {
     super(scope, id, props);
 
@@ -99,12 +106,12 @@ export class Module3BcStack extends cdk.Stack {
 
     // B↔C, both directions: the control. It works in every run, so a failure elsewhere cannot be
     // blamed on the probes or the security groups.
-    new PeeringRoute(this, 'RouteBToC', {
+    this.routeBToC = new PeeringRoute(this, 'RouteBToC', {
       subnet: this.vpcB.subnet,
       destination: c,
       peering: this.peeringBc.connection,
     });
-    new PeeringRoute(this, 'RouteCToB', {
+    this.routeCToB = new PeeringRoute(this, 'RouteCToB', {
       subnet: this.vpcC.subnet,
       destination: b,
       peering: this.peeringBc.connection,
@@ -112,7 +119,7 @@ export class Module3BcStack extends cdk.Stack {
 
     // B's half of A↔B. A's half is in Net-M3-A-Routes, because A's route table is in A's region.
     if (props.declareReturnRoute ?? MODULE_3_PEERING.declareReturnRoute) {
-      new PeeringRoute(this, 'RouteBToA', {
+      this.routeBToA = new PeeringRoute(this, 'RouteBToA', {
         subnet: this.vpcB.subnet,
         destination: a,
         peering: this.peeringAb.connection,
