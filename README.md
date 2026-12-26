@@ -14,7 +14,7 @@ ones that must be made before the first VPC exists, because they cannot be chang
 | 1 | Base network, the security groups, the balancers, then the application | **Layers 1–4 built, deployed and measured** |
 | 2 | Network ACLs over the public subnets, and the flow log that makes their decisions readable | **Built, deployed and measured** |
 | 3 | VPC peering across three VPCs, proving it is not transitive | **Code complete and asserted — not deployed**. Deploy, experiments and evidence next |
-| 4 | PrivateLink between VPCs that cannot be peered | Address range reserved |
+| 4 | PrivateLink between VPCs that cannot be peered | Planned — [`docs/plans/module4-privatelink.md`](docs/plans/module4-privatelink.md) |
 | 5 | Durable observability — the destination the module 2 flow log deliberately is not | Not started |
 
 Module 5 is counted in [ADR-0003](docs/adr/0003-repo-wide-ipv4-addressing-plan.md) but not yet
