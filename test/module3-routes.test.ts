@@ -74,9 +74,9 @@ describe('module 3 routes', () => {
     // cannot be written from another, which is what the third stack exists for (ADR-0037).
     const { templates } = routes();
 
-    templates.a.resourceCountIs('AWS::EC2::Route', 0);
-    templates.bc.resourceCountIs('AWS::EC2::Route', 3);
-    templates.aRoutes.resourceCountIs('AWS::EC2::Route', 1);
+    expect(routesOf(templates.a)).toHaveLength(0);
+    expect(routesOf(templates.bc)).toHaveLength(3);
+    expect(routesOf(templates.aRoutes)).toHaveLength(1);
   });
 
   test('no route points a VPC at its own range', () => {
