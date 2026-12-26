@@ -1,8 +1,8 @@
 import * as cdk from 'aws-cdk-lib/core';
 import * as ec2 from 'aws-cdk-lib/aws-ec2';
 import { Construct } from 'constructs';
-import { MODULE_3_REGIONS } from './config';
-import { Module3Peering } from './module3-peering';
+import { IPV4_ADDRESS_PLAN, MODULE_3_PEERING, MODULE_3_REGIONS } from './config';
+import { Module3Peering, PeeringRoute } from './module3-peering';
 import { Module3Vpc } from './module3-vpcs';
 
 /**
@@ -28,6 +28,13 @@ export interface Module3BcStackProps extends cdk.StackProps {
    * stack requests the A↔B peering and cannot exist without the VPC it peers with.
    */
   readonly vpcA: ec2.IVpc;
+
+  /**
+   * Whether B routes back to A. `false` is experiment P1: A's request reaches B and B's reply
+   * has no route home. Defaults to `MODULE_3_PEERING.declareReturnRoute`, which is `true` in
+   * every committed version (docs/adr/0036-scripted-breakage-toggle.md).
+   */
+  readonly declareReturnRoute?: boolean;
 }
 
 /**
@@ -45,6 +52,13 @@ export class Module3BcStack extends cdk.Stack {
   public readonly vpcC: Module3Vpc;
   public readonly peeringAb: Module3Peering;
   public readonly peeringBc: Module3Peering;
+
+  /** B↔C, both directions: the control that works in every run. */
+  public readonly routeBToC: PeeringRoute;
+  public readonly routeCToB: PeeringRoute;
+
+  /** B's half of A↔B. Absent when `declareReturnRoute` is `false` — that absence is P1. */
+  public readonly routeBToA?: PeeringRoute;
 
   constructor(scope: Construct, id: string, props: Module3BcStackProps) {
     super(scope, id, props);
@@ -64,6 +78,66 @@ export class Module3BcStack extends cdk.Stack {
       accepter: this.vpcC.vpc,
       accepterRegion: MODULE_3_REGIONS.c,
       pair: 'bc',
+    });
+
+    const { a, b, c } = IPV4_ADDRESS_PLAN.module3;
+
+    // B↔C, both directions: the control. It works in every run, so a failure elsewhere cannot be
+    // blamed on the probes or the security groups.
+    this.routeBToC = new PeeringRoute(this, 'RouteBToC', {
+      subnet: this.vpcB.subnet,
+      destination: c,
+      peering: this.peeringBc.connection,
+    });
+    this.routeCToB = new PeeringRoute(this, 'RouteCToB', {
+      subnet: this.vpcC.subnet,
+      destination: b,
+      peering: this.peeringBc.connection,
+    });
+
+    // B's half of A↔B. A's half is in Net-M3-A-Routes, because A's route table is in A's region.
+    if (props.declareReturnRoute ?? MODULE_3_PEERING.declareReturnRoute) {
+      this.routeBToA = new PeeringRoute(this, 'RouteBToA', {
+        subnet: this.vpcB.subnet,
+        destination: a,
+        peering: this.peeringAb.connection,
+      });
+    }
+
+    // There is no route from anywhere toward A↔C's ranges through anything else, and there
+    // cannot be: there is no A↔C connection to name as a target. That is experiment P2.
+  }
+}
+
+export interface Module3ARoutesStackProps extends cdk.StackProps {
+  /** VPC A's subnet, from `Net-M3-A` — same region, a weak same-region reference. */
+  readonly subnetA: ec2.ISubnet;
+
+  /** The A↔B connection, from `Net-M3-BC` — across the region seam (ADR-0037). */
+  readonly peeringAb: ec2.CfnVPCPeeringConnection;
+}
+
+/**
+ * `Net-M3-A-Routes`, in `MODULE_3_REGIONS.a`. One route: A toward B through A↔B.
+ *
+ * Its own stack because it is the one value that closes the cycle. It needs the peering id, which
+ * exists only once `Net-M3-BC` has requested the connection; `Net-M3-BC` needs A's VPC id, which
+ * exists only once `Net-M3-A` has created the VPC. Three stacks, deployed A → BC → A-Routes.
+ *
+ * The peering id is read when this stack deploys and not tracked afterwards. A change to
+ * `Net-M3-BC` that replaces the connection is complete only once this stack has been deployed
+ * again (docs/adr/0037-three-stacks-and-weak-cross-region-references.md).
+ */
+export class Module3ARoutesStack extends cdk.Stack {
+  public readonly routeAToB: PeeringRoute;
+
+  constructor(scope: Construct, id: string, props: Module3ARoutesStackProps) {
+    super(scope, id, props);
+
+    this.routeAToB = new PeeringRoute(this, 'RouteAToB', {
+      subnet: props.subnetA,
+      destination: IPV4_ADDRESS_PLAN.module3.b,
+      peering: props.peeringAb,
     });
   }
 }

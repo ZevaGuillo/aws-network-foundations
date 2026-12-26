@@ -2,7 +2,7 @@ import * as cdk from 'aws-cdk-lib/core';
 import { Template } from 'aws-cdk-lib/assertions';
 import { Module1Stack, Module1StackProps } from '../../lib/module1-stack';
 import { Module2Stack, Module2StackProps } from '../../lib/module2-stack';
-import { Module3AStack, Module3BcStack } from '../../lib/module3-stack';
+import { Module3ARoutesStack, Module3AStack, Module3BcStack } from '../../lib/module3-stack';
 import { MODULE_3_REGIONS } from '../../lib/config';
 
 export interface Synthesized {
@@ -98,7 +98,13 @@ export function synthModule2(
 export interface SynthesizedModule3 {
   readonly a: Module3AStack;
   readonly bc: Module3BcStack;
-  readonly templates: { readonly a: Template; readonly bc: Template };
+  readonly aRoutes: Module3ARoutesStack;
+  readonly templates: { readonly a: Template; readonly bc: Template; readonly aRoutes: Template };
+}
+
+export interface SynthModule3Options {
+  /** Passed to `Module3BcStack`; omitted means the stack's own default, as in `bin/app.ts`. */
+  readonly declareReturnRoute?: boolean;
 }
 
 /**
@@ -113,7 +119,7 @@ export interface SynthesizedModule3 {
  * never reads `cdk.json`: `weak` references (ADR-0014, ADR-0037) and the default-security-group
  * restriction whose Lambda the VPCs opt out of (ADR-0037).
  */
-export function synthModule3(): SynthesizedModule3 {
+export function synthModule3(options: SynthModule3Options = {}): SynthesizedModule3 {
   const app = new cdk.App({
     context: {
       '@aws-cdk/core:defaultCrossStackReferences': 'weak',
@@ -127,7 +133,24 @@ export function synthModule3(): SynthesizedModule3 {
   const bc = new Module3BcStack(app, 'TestStackM3BC', {
     env: { account, region: MODULE_3_REGIONS.b },
     vpcA: a.vpcA.vpc,
+    ...(options.declareReturnRoute === undefined
+      ? {}
+      : { declareReturnRoute: options.declareReturnRoute }),
+  });
+  const aRoutes = new Module3ARoutesStack(app, 'TestStackM3ARoutes', {
+    env: { account, region: MODULE_3_REGIONS.a },
+    subnetA: a.vpcA.subnet,
+    peeringAb: bc.peeringAb.connection,
   });
 
-  return { a, bc, templates: { a: Template.fromStack(a), bc: Template.fromStack(bc) } };
+  return {
+    a,
+    bc,
+    aRoutes,
+    templates: {
+      a: Template.fromStack(a),
+      bc: Template.fromStack(bc),
+      aRoutes: Template.fromStack(aRoutes),
+    },
+  };
 }

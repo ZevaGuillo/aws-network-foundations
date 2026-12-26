@@ -53,3 +53,35 @@ export class Module3Peering extends Construct {
     });
   }
 }
+
+export interface PeeringRouteProps {
+  /** The subnet whose route table gets the entry — the VPC that sends. */
+  readonly subnet: ec2.ISubnet;
+
+  /** The other VPC's range, from `IPV4_ADDRESS_PLAN.module3`. Never the subnet's own VPC. */
+  readonly destination: string;
+
+  /** The connection the traffic crosses. */
+  readonly peering: ec2.CfnVPCPeeringConnection;
+}
+
+/**
+ * One direction of one peering. A connection carries nothing until both sides route to it, and
+ * each side is a separate entry in a separate route table — for A↔B, in separate regions.
+ *
+ * That asymmetry is the subject of experiment P1: with only one side declared, a request crosses
+ * and its reply cannot. See docs/plans/module3-vpc-peering.md §3 and §5.
+ */
+export class PeeringRoute extends Construct {
+  public readonly route: ec2.CfnRoute;
+
+  constructor(scope: Construct, id: string, props: PeeringRouteProps) {
+    super(scope, id);
+
+    this.route = new ec2.CfnRoute(this, 'Route', {
+      routeTableId: props.subnet.routeTable.routeTableId,
+      destinationCidrBlock: props.destination,
+      vpcPeeringConnectionId: props.peering.ref,
+    });
+  }
+}
