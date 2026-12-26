@@ -93,7 +93,7 @@ run records the zone *ID*, because zone names are mapped per account and IDs are
 
 | Stack | Region | Contains | Depends on |
 |---|---|---|---|
-| `Net-M4-Provider` | `us-east-1` | internal NLB in A's isolated subnet, its security group, target group → A's probe on 8000, `VpcEndpointService`, one ingress rule on A's probe group admitting the NLB group | `Net-M3-A` |
+| `Net-M4-Provider` | `us-east-1` | internal NLB in A's isolated subnet, its security group, target group → A's probe on 8000, `VpcEndpointService`, one ingress rule on A's probe group, by A's subnet CIDR | `Net-M3-A` |
 | `Net-M4` | `us-east-1` | consumer VPC, interface endpoint to the service, endpoint security group, client instance, Instance Connect Endpoint | `Net-M4-Provider` |
 | `Net-M1` | CLI region | Part 2 only: SSM interface endpoints, narrowed egress, S3 endpoint policy | — |
 
@@ -103,10 +103,20 @@ module 3's templates byte-identical — which a test asserts, the same way modul
 did not change.
 
 **The one cross-stack write into A.** A's probe group admits port 8000 only from B and C. The NLB
-re-originates traffic from its own address inside A, so the probe needs one more rule: from the
-NLB's security group. Where the CDK places that `AWS::EC2::SecurityGroupIngress` (provider stack
-or `Net-M3-A`) is asserted, not assumed — if it lands in `Net-M3-A`, the byte-identical guard
-fails, and that is the signal to rewrite it as a CIDR rule owned by the provider stack.
+re-originates traffic from its own address inside A, so the probe needs one more rule. It is
+written **by CIDR — A's subnet, where the NLB's nodes live — on the imported probe group**, so the
+`AWS::EC2::SecurityGroupIngress` is owned by `Net-M4-Provider` and `Net-M3-A` stays byte-identical.
+That is not only convenient: with PrivateLink enforcement off (below), AWS's guidance is that the
+target admits the load balancer's private addresses, not its group.
+
+**The NLB's security group, and the overlap reaching the firewall** (resolved 2026-12-26, §11 Q1).
+An NLB with a security group evaluates PrivateLink traffic against its inbound rules by default
+(`enforceSecurityGroupInboundRulesOnPrivateLinkTraffic: on`), and it evaluates them against the
+**consumer's private address**, not the endpoint's. Here that address is `10.1.0.x` — so the only
+rule that admits the consumer is `10.1.0.0/16`, which admits every host in A as well. The rule
+cannot tell the two apart; AWS's documentation names overlapping consumers as the reason to turn
+the evaluation off. The NLB gets a group (it can only be added at creation) with enforcement
+**off**, stated explicitly; L5 measures the alternative.
 
 **Regions are pinned**, following [ADR-0040](../adr/0040-module-3-pins-its-regions.md): both
 module 4 stacks take `MODULE_3_REGIONS.a`, by reference, so moving VPC A moves the provider and
@@ -135,6 +145,7 @@ Ordered so each measurement has one available explanation.
 | **L2** | PrivateLink works anyway | The client fetches A's probe through the endpoint's DNS name | **measured — the centrepiece** |
 | **L3** | What the provider sees | The source address in A's probe log is an address in A, not the consumer's | measured |
 | **L4** | One direction only | Nothing in A can initiate toward the consumer; A's route table has no entry for it, and cannot | asserted + measured |
+| **L5** | The overlap at the firewall | With PrivateLink enforcement on, the only rule admitting the consumer also admits all of A | measured, optional |
 
 **L1 is a CLI step, never a CDK resource.** A peering connection between overlapping ranges moves
 immediately to `failed`; declared in a template it would fail the deploy and roll the stack back,
@@ -151,6 +162,13 @@ a provider that needs the consumer's identity reads it from Proxy Protocol v2, w
 the endpoint ID. The write-up should place the two addresses side by side — client `10.1.0.x` in
 the consumer, NLB `10.1.0.y` in A — and point out that they come from the same range and mean
 different machines. Proxy Protocol is **not** enabled; `http.server` does not parse it.
+
+**L5 — the overlap at the NLB's firewall (optional, cheap).** Flip
+`enforceSecurityGroupInboundRulesOnPrivateLinkTraffic` to `on` with no inbound rule: L2 stops.
+Add the only rule that admits the consumer, `10.1.0.0/16`: L2 works again — and the rule now
+equally admits every host in A. The overlap that routing never sees reappears in the one place
+the consumer's address is still evaluated. Measured by redeploying `Net-M4-Provider` with the
+attribute changed, then reverting.
 
 **L4** has a sharp form: from A's probe, `curl` the consumer client's address. That address is
 inside A's own range, so it is delivered *locally inside A* — to some other host or to nobody.
@@ -184,8 +202,8 @@ Priced on the day of the run, not trusted here. The shape:
 
 - **Part 1:** one NLB (hourly + capacity units), one interface endpoint in one zone (hourly + per
   GB), one more `t3.micro` and its volume. The endpoint service itself has no charge. No NAT.
-- **Part 2:** interface endpoints for `ssm`, `ssmmessages` (and `ec2messages` if the agent still
-  needs it — §11) in **two** zones, because `Net-M1` spans two
+- **Part 2:** interface endpoints for `ssm` and `ssmmessages` — not `ec2messages` (§11 Q3) — in
+  **two** zones, because `Net-M1` spans two
   (`MODULE_1_NETWORK.azCount`). Interface endpoints bill per endpoint per zone per hour, so Part 2
   adds a standing hourly cost to a module whose idle cost is already dominated by its NAT Gateway.
 
@@ -225,7 +243,10 @@ expects to see the L1 `failed` peering for up to two hours.
 | No NAT, EIP or IGW in module 4 stacks; no Lambda | The lab's cost and leak, again |
 | Part 2: no group in `Net-M1` has `allowAllOutbound`; each egress rule names a group, the S3 prefix list or a port | ADR-0016's open egress returning |
 | Part 2: the S3 endpoint policy allows the Amazon Linux repository buckets | N2's trap |
+| NLB has a security group with PrivateLink enforcement explicitly `off`; the probe rule is by A's subnet CIDR and lives in `Net-M4-Provider` | The default silently re-applying the consumer's overlapping address at the firewall |
 | Part 2: SSM endpoints have private DNS enabled | Endpoints that exist and are never resolved |
+| Part 2: endpoints for `ssm` and `ssmmessages` exist, and none for `ec2messages` | An hourly line the current agent does not use |
+| Part 2: the repository bucket name in the policy is built from the stack region, not a literal | A policy that works in `us-east-1` and breaks boot in any other region |
 
 ---
 
@@ -252,19 +273,32 @@ existence assertion, mutation checks on the guards. Real-app synthesis via `bin/
 
 ## 11. Open questions, carried not buried
 
-1. **Does an NLB security group change what the target sees?** The default
-   `enforceSecurityGroupInboundRulesOnPrivateLinkTraffic` is `on`. Whether the NLB group's rules
-   are then evaluated against the endpoint's address, and whether that changes L3's observed
-   source, is to be confirmed in the AWS documentation before T-code and measured in the run.
+1. ~~**Does an NLB security group change what the target sees?**~~ **Resolved 2026-12-26.** No:
+   the target sees the NLB nodes' private addresses either way. What changes is what the *NLB*
+   evaluates: with enforcement on (the default), its inbound rules are checked against the
+   consumer's private address — `10.1.0.x`, indistinguishable by rule from A's own hosts. Decision
+   in §4 (enforcement off, target rule by A's subnet CIDR); the alternative becomes L5.
+   Source: [NLB security groups](https://docs.aws.amazon.com/elasticloadbalancing/latest/network/load-balancer-security-groups.html).
 2. **Acceptance required or not?** Same account, so `acceptanceRequired: false` with the account as
    the only allowed principal is the simple default. Requiring acceptance would add a visible
    manual step that teaches the provider's control — at the cost of a deploy that is not complete
    until someone accepts.
-3. **Is `ec2messages` still required** by the current Systems Manager agent on Amazon Linux 2023?
-   One fewer endpoint is one fewer hourly line in Part 2.
-4. **Which bucket names** does Amazon Linux 2023 use for its regional repositories, and does `dnf`
-   reach them over the dualstack S3 hostname through an IPv4 gateway endpoint? Must be confirmed
-   from AWS documentation before the N2 policy is written.
+3. ~~**Is `ec2messages` still required?**~~ **Resolved 2026-12-26.** No, for SSM Agent 3.3.40.0
+   and later: the agent uses `ssmmessages` whenever it is available, and in Regions launched from
+   2024 `ec2messages` does not exist. Part 2 creates `ssm` and `ssmmessages` only, and a test
+   asserts no `ec2messages` endpoint. Carried into the run: N0 records the agent version on the
+   AMI, because an agent older than 3.3.40.0 would still need it.
+   Source: [ec2messages, ssmmessages and other API operations](https://docs.aws.amazon.com/systems-manager/latest/userguide/systems-manager-setting-up-messageAPIs.html),
+   [VPC endpoints for Systems Manager](https://docs.aws.amazon.com/systems-manager/latest/userguide/setup-create-vpc.html).
+4. ~~**Which bucket names?**~~ **Resolved 2026-12-26, one part carried.** The repositories live in
+   `al2023-repos-<region>-de612dc2`; the N2 policy allows `s3:GetObject` and `s3:ListBucket` on both
+   the bucket ARN and `<bucket>/*`. `Net-M1` follows the CLI region, so the name is built from the
+   stack's region token, never a literal `us-east-1` — and a test asserts that. **Still carried:**
+   `dnf` reaches the bucket through its *dualstack* hostname; whether that resolves to IPv4
+   addresses the gateway endpoint's prefix-list route catches, on an IPv4-only VPC, is confirmed
+   in the N2 run, not assumed.
+   Source: [AL2023 kernel live patching](https://docs.aws.amazon.com/linux/al2023/ug/live-patching.html),
+   [MGN network requirements](https://docs.aws.amazon.com/mgn/latest/ug/preparing-environments.html).
 5. **Does N1 make `Net-M1`'s NAT removable?** Recorded as a finding; acting on it is a separate
    decision against ADR-0006.
 6. **Probe reuse.** The consumer's client needs an instance and an Instance Connect Endpoint —
