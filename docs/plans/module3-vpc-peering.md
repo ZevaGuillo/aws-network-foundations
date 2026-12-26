@@ -189,7 +189,7 @@ same constraint module 2's E0→E3→E1→E2 order was built to satisfy.
 | **P1** | The route in two steps | One route: half-open, then dead. Two routes: connected | **measured — the centrepiece** |
 | **P2** | Non-transitivity | A→B works, B→C works, A→C does not | measured |
 | **E3** | The instrument | The flow log that makes P1 readable rather than inferred | measured |
-| **A1** | No cross-region SG reference | A security group in A cannot name a group in B | asserted — synth fails |
+| **A1** | No cross-region SG reference | A security group in A cannot name a group in B | asserted — **by a test, because synth does not fail** (corrected 2026-12-25: the CDK renders the reference as a weak `Fn::GetStackOutput` and the error would surface only at deploy; `test/module3-probes.test.ts` asserts every module 3 rule is by CIDR) |
 | **A2** | Private DNS across peering | Off by default; the hostname does not resolve | measured, cheap |
 | **A3** | MTU across the peering | 1500, not the 9001 an intra-VPC path allows | measured, cheap |
 

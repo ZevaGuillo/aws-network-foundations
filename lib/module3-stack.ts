@@ -3,6 +3,7 @@ import * as ec2 from 'aws-cdk-lib/aws-ec2';
 import { Construct } from 'constructs';
 import { IPV4_ADDRESS_PLAN, MODULE_3_PEERING, MODULE_3_REGIONS } from './config';
 import { Module3Peering, PeeringRoute } from './module3-peering';
+import { Module3Probe } from './module3-probes';
 import { Module3Vpc } from './module3-vpcs';
 
 /**
@@ -13,11 +14,13 @@ import { Module3Vpc } from './module3-vpcs';
  */
 export class Module3AStack extends cdk.Stack {
   public readonly vpcA: Module3Vpc;
+  public readonly probeA: Module3Probe;
 
   constructor(scope: Construct, id: string, props: cdk.StackProps) {
     super(scope, id, props);
 
     this.vpcA = new Module3Vpc(this, 'VpcA', { name: 'a' });
+    this.probeA = new Module3Probe(this, 'ProbeA', { vpc: this.vpcA, name: 'a' });
   }
 }
 
@@ -52,6 +55,8 @@ export class Module3BcStack extends cdk.Stack {
   public readonly vpcC: Module3Vpc;
   public readonly peeringAb: Module3Peering;
   public readonly peeringBc: Module3Peering;
+  public readonly probeB: Module3Probe;
+  public readonly probeC: Module3Probe;
 
   /** B↔C, both directions: the control that works in every run. */
   public readonly routeBToC: PeeringRoute;
@@ -65,6 +70,8 @@ export class Module3BcStack extends cdk.Stack {
 
     this.vpcB = new Module3Vpc(this, 'VpcB', { name: 'b' });
     this.vpcC = new Module3Vpc(this, 'VpcC', { name: 'c' });
+    this.probeB = new Module3Probe(this, 'ProbeB', { vpc: this.vpcB, name: 'b' });
+    this.probeC = new Module3Probe(this, 'ProbeC', { vpc: this.vpcC, name: 'c' });
 
     this.peeringAb = new Module3Peering(this, 'PeeringAb', {
       requester: this.vpcB.vpc,
