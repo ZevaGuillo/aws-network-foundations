@@ -2,6 +2,8 @@ import * as cdk from 'aws-cdk-lib/core';
 import { Template } from 'aws-cdk-lib/assertions';
 import { Module1Stack, Module1StackProps } from '../../lib/module1-stack';
 import { Module2Stack, Module2StackProps } from '../../lib/module2-stack';
+import { Module3AStack, Module3BcStack } from '../../lib/module3-stack';
+import { MODULE_3_REGIONS } from '../../lib/config';
 
 export interface Synthesized {
   /** Needed for annotation assertions, which read the construct tree rather than the template. */
@@ -91,4 +93,41 @@ export function synthModule2(
   });
 
   return { module1, stack, template: Template.fromStack(stack) };
+}
+
+export interface SynthesizedModule3 {
+  readonly a: Module3AStack;
+  readonly bc: Module3BcStack;
+  readonly templates: { readonly a: Template; readonly bc: Template };
+}
+
+/**
+ * Module 3's stacks, wired as `bin/app.ts` wires them, in their pinned regions.
+ *
+ * Unlike `synth()` and `synthModule2()`, these stacks are **not** environment-agnostic, and
+ * cannot be: a cross-region reference needs both regions resolved at synthesis, which is the
+ * whole of docs/adr/0040-module-3-pins-its-regions.md. The account is a fixed placeholder for the
+ * same reason `resolveEnvironment`'s tests use one.
+ *
+ * The app carries the `cdk.json` flags that change what module 3 synthesizes, because `jest`
+ * never reads `cdk.json`: `weak` references (ADR-0014, ADR-0037) and the default-security-group
+ * restriction whose Lambda the VPCs opt out of (ADR-0037).
+ */
+export function synthModule3(): SynthesizedModule3 {
+  const app = new cdk.App({
+    context: {
+      '@aws-cdk/core:defaultCrossStackReferences': 'weak',
+      '@aws-cdk/aws-ec2:restrictDefaultSecurityGroup': true,
+    },
+  });
+  const account = '123456789012';
+  const a = new Module3AStack(app, 'TestStackM3A', {
+    env: { account, region: MODULE_3_REGIONS.a },
+  });
+  const bc = new Module3BcStack(app, 'TestStackM3BC', {
+    env: { account, region: MODULE_3_REGIONS.b },
+    vpcA: a.vpcA.vpc,
+  });
+
+  return { a, bc, templates: { a: Template.fromStack(a), bc: Template.fromStack(bc) } };
 }
