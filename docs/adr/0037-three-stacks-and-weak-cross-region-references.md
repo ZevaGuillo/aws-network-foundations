@@ -86,6 +86,15 @@ of it. If CloudFormation refuses the reference, the two options the plan first w
 `strong` mode's Lambda for this module only, or a context handoff — come back, and this record is
 superseded rather than amended.
 
+**A second Lambda, found while building the VPCs.** `cdk.json` enables
+`@aws-cdk/aws-ec2:restrictDefaultSecurityGroup`, which backs every VPC with a Lambda-based custom
+resource that strips the default security group's rules — three functions for three VPCs. Module
+3's VPCs set `restrictDefaultSecurityGroup: false`. What that gives up: each default group keeps
+its stock rules (inbound from itself, outbound anywhere). Nothing in module 3 is attached to one,
+and every probe and endpoint gets its own group; a resource added later without an explicit group
+would land in it. `test/module3-vpcs.test.ts` synthesizes with the flag on, because `jest` does
+not read `cdk.json` and would otherwise pass for a reason that does not hold under the CLI.
+
 **What holds it.** An assertion, written with the stacks: every module 3 cross-stack reference
 synthesizes as `Fn::GetStackOutput` with a `Region`, and no module 3 stack contains an
 `AWS::Lambda::Function`. Flipping the flag to `strong` would add three functions without a
