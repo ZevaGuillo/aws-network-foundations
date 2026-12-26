@@ -3,6 +3,7 @@ import { Template } from 'aws-cdk-lib/assertions';
 import { Module1Stack, Module1StackProps } from '../../lib/module1-stack';
 import { Module2Stack, Module2StackProps } from '../../lib/module2-stack';
 import { Module3ARoutesStack, Module3AStack, Module3BcStack } from '../../lib/module3-stack';
+import { Module4ProviderStack } from '../../lib/module4-stack';
 import { MODULE_3_REGIONS } from '../../lib/config';
 
 export interface Synthesized {
@@ -120,13 +121,37 @@ export interface SynthModule3Options {
  * restriction whose Lambda the VPCs opt out of (ADR-0037).
  */
 export function synthModule3(options: SynthModule3Options = {}): SynthesizedModule3 {
-  const app = new cdk.App({
+  const app = module3App();
+  const stacks = buildModule3(app, options);
+  return { ...stacks, templates: module3Templates(stacks) };
+}
+
+const TEST_ACCOUNT = '123456789012';
+
+function module3App(): cdk.App {
+  return new cdk.App({
     context: {
       '@aws-cdk/core:defaultCrossStackReferences': 'weak',
       '@aws-cdk/aws-ec2:restrictDefaultSecurityGroup': true,
     },
   });
-  const account = '123456789012';
+}
+
+function module3Templates(stacks: Pick<SynthesizedModule3, 'a' | 'bc' | 'aRoutes'>): SynthesizedModule3['templates'] {
+  return {
+    a: Template.fromStack(stacks.a),
+    bc: Template.fromStack(stacks.bc),
+    aRoutes: Template.fromStack(stacks.aRoutes),
+  };
+}
+
+/**
+ * Module 3's stacks under the same ids in every helper, because a weak reference names its
+ * producing stack: the module 3 guard compares these templates with and without module 4, and the
+ * comparison is only meaningful if the stack names are the same.
+ */
+function buildModule3(app: cdk.App, options: SynthModule3Options): Pick<SynthesizedModule3, 'a' | 'bc' | 'aRoutes'> {
+  const account = TEST_ACCOUNT;
   const a = new Module3AStack(app, 'TestStackM3A', {
     env: { account, region: MODULE_3_REGIONS.a },
   });
@@ -143,14 +168,34 @@ export function synthModule3(options: SynthModule3Options = {}): SynthesizedModu
     peeringAb: bc.peeringAb.connection,
   });
 
+  return { a, bc, aRoutes };
+}
+
+export interface SynthesizedModule4 {
+  /** Module 3's stacks as they synthesize with module 4 in the same app — for the guard. */
+  readonly module3: SynthesizedModule3;
+  readonly provider: Module4ProviderStack;
+  readonly templates: { readonly provider: Template };
+}
+
+/**
+ * Module 4 on top of module 3, wired as `bin/app.ts` wires them, in VPC A's pinned region
+ * (docs/adr/0043-module-4-pins-its-region-to-vpc-a.md). Module 3 is built in the same app because
+ * the provider references VPC A by object, and because the module 3 guard needs module 3's
+ * templates as they are once module 4 exists.
+ */
+export function synthModule4(): SynthesizedModule4 {
+  const app = module3App();
+  const m3 = buildModule3(app, {});
+  const provider = new Module4ProviderStack(app, 'TestStackM4Provider', {
+    env: { account: TEST_ACCOUNT, region: MODULE_3_REGIONS.a },
+    vpcA: m3.a.vpcA,
+    probeA: m3.a.probeA,
+  });
+
   return {
-    a,
-    bc,
-    aRoutes,
-    templates: {
-      a: Template.fromStack(a),
-      bc: Template.fromStack(bc),
-      aRoutes: Template.fromStack(aRoutes),
-    },
+    module3: { ...m3, templates: module3Templates(m3) },
+    provider,
+    templates: { provider: Template.fromStack(provider) },
   };
 }

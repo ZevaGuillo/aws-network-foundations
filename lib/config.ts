@@ -207,3 +207,28 @@ export const MODULE_3_FLOW_LOGS = {
   retentionDays: FlowLogRetentionDays;
   aggregationIntervalSeconds: FlowLogAggregationSeconds;
 };
+
+/** Prefix for module 4's `Name` tags, on the same reasoning as module 1's NAME_PREFIX above. */
+export const MODULE_4_NAME_PREFIX = 'net-m4';
+
+/**
+ * The endpoint service that publishes VPC A's probe to the overlapping consumer.
+ *
+ * `acceptanceRequired: false`, with the deploying account as the only allowed principal: provider
+ * and consumer are the same account, and a manual acceptance would leave every deploy incomplete
+ * until someone clicked. Who may connect is decided by the allowed principals, which is the
+ * control ADR-0041 hands the job to once the NLB stops filtering PrivateLink traffic
+ * (docs/plans/module4-privatelink.md §11, question 2).
+ */
+export const MODULE_4_ENDPOINT_SERVICE = {
+  acceptanceRequired: false,
+} as const;
+
+/**
+ * The consumer's client: an instance with nothing installed, used only to run `curl` against the
+ * interface endpoint. Same size as module 3's probes, kept as its own value so the two modules do
+ * not move together by accident.
+ */
+export const MODULE_4_CLIENT = {
+  instanceType: 't3.micro',
+} as const;
