@@ -93,8 +93,18 @@ const m3bc = new Module3BcStack(app, 'Net-M3-BC', {
   env: resolvePinnedEnvironment(MODULE_3_REGIONS.b, process.env),
 });
 
-new Module3ARoutesStack(app, 'Net-M3-A-Routes', {
+const m3aRoutes = new Module3ARoutesStack(app, 'Net-M3-A-Routes', {
   subnetA: m3a.vpcA.subnet,
   peeringAb: m3bc.peeringAb.connection,
   env: resolvePinnedEnvironment(MODULE_3_REGIONS.a, process.env),
 });
+
+/**
+ * The deploy order, declared rather than left to be inferred from the references above. Today
+ * each reference already implies its edge; written out, the order survives a refactor that moves
+ * a value and quietly drops the reference that implied it. It orders `cdk deploy` and
+ * `cdk destroy` when the stacks are named together; a stack destroyed on its own is not checked
+ * against the others, which is the gap ADR-0037 records and the README's order covers.
+ */
+m3bc.addDependency(m3a);
+m3aRoutes.addDependency(m3bc);

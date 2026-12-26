@@ -120,6 +120,6 @@ describe('bin/app.ts', () => {
 
     expect(bc).toContain(`"Region": "${MODULE_3_REGIONS.a}"`);
     expect(aRoutes).toContain(`"Region": "${MODULE_3_REGIONS.b}"`);
-    expect((aRoutes.match(/Fn::GetStackOutput/g) ?? []).length).toBe(2);
+    expect(aRoutes.match(/Fn::GetStackOutput/g) ?? []).toHaveLength(2);
   });
 });
