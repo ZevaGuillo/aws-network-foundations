@@ -123,3 +123,56 @@ describe('bin/app.ts', () => {
     expect(aRoutes.match(/Fn::GetStackOutput/g) ?? []).toHaveLength(2);
   });
 });
+
+const MODULE_4_STACKS = ['Net-M4-Provider', 'Net-M4'] as const;
+
+describe('bin/app.ts — module 4', () => {
+  test('both module 4 stacks deploy into VPC A’s region, whatever region the CLI resolved', () => {
+    // ADR-0043: by reference to MODULE_3_REGIONS.a, never the CLI's region.
+    for (const stack of MODULE_4_STACKS) {
+      expect(assembly.manifest.artifacts[stack]?.environment).toBe(`aws://${ACCOUNT}/${MODULE_3_REGIONS.a}`);
+    }
+  });
+
+  test('deploys after module 3’s A: the provider after Net-M3-A, the consumer after the provider', () => {
+    const dependsOn = (stack: string) =>
+      (assembly.manifest.artifacts[stack]?.dependencies ?? []).filter((d) => !d.endsWith('.assets')).sort();
+
+    expect(dependsOn('Net-M4-Provider')).toEqual(['Net-M3-A']);
+    expect(dependsOn('Net-M4')).toEqual(['Net-M4-Provider']);
+  });
+
+  test.each(MODULE_4_STACKS)('%s holds no peering, Lambda, NAT Gateway, Elastic IP or internet gateway', (stack) => {
+    const template = assembly.template(stack);
+
+    expect(template).toContain('"Resources"');
+    for (const type of [
+      'AWS::EC2::VPCPeeringConnection',
+      'AWS::Lambda::Function',
+      'AWS::EC2::NatGateway',
+      'AWS::EC2::EIP',
+      'AWS::EC2::InternetGateway',
+    ]) {
+      expect(template).not.toContain(type);
+    }
+  });
+
+  test('every value crossing into module 4 is a weak reference to the stack that owns it', () => {
+    const provider = assembly.template('Net-M4-Provider');
+    const consumer = assembly.template('Net-M4');
+
+    expect(provider).toContain('"StackName": "Net-M3-A"');
+    expect(consumer).toContain('"StackName": "Net-M4-Provider"');
+    for (const template of [provider, consumer]) {
+      expect(template).toContain('Fn::GetStackOutput');
+      expect(template).not.toContain('Fn::ImportValue');
+    }
+  });
+
+  test('no account id is written into either template', () => {
+    for (const stack of MODULE_4_STACKS) {
+      expect(assembly.template(stack)).toContain('"Resources"');
+      expect(assembly.template(stack)).not.toContain(ACCOUNT);
+    }
+  });
+});

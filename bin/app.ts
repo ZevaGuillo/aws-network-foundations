@@ -3,6 +3,7 @@ import * as cdk from 'aws-cdk-lib/core';
 import { Module1Stack } from '../lib/module1-stack';
 import { Module2Stack } from '../lib/module2-stack';
 import { Module3ARoutesStack, Module3AStack, Module3BcStack } from '../lib/module3-stack';
+import { Module4ConsumerStack, Module4ProviderStack } from '../lib/module4-stack';
 import { MODULE_2_NACL, MODULE_3_PEERING, MODULE_3_REGIONS } from '../lib/config';
 import { resolveEnvironment, resolvePinnedEnvironment } from '../lib/environment';
 
@@ -108,3 +109,34 @@ const m3aRoutes = new Module3ARoutesStack(app, 'Net-M3-A-Routes', {
  */
 m3bc.addDependency(m3a);
 m3aRoutes.addDependency(m3bc);
+
+/**
+ * Module 4 — PrivateLink between two VPCs on the same range, where peering is impossible
+ * (docs/adr/0004-intentional-cidr-overlap.md).
+ *
+ * The provider is module 3's VPC A, in a stack of its own so module 3's resources are never
+ * edited (docs/adr/0041-the-privatelink-provider-is-module-3s-vpc-a.md). It reads VPC A, its
+ * subnet, and A's probe as weak references, so `Net-M3-A` publishes an Output for each and is
+ * updated, outputs only, when module 4 is first deployed.
+ *
+ * Both stacks take VPC A's region by reference, not the CLI's
+ * (docs/adr/0043-module-4-pins-its-region-to-vpc-a.md). Deploy order is Net-M3-A → Net-M4-Provider
+ * → Net-M4; destroy module 4 before module 3.
+ *
+ * Part 2 of module 4 (narrowed `Net-M1` egress, ADR-0044 and ADR-0045) edits `Net-M1` in place
+ * and adds no stack here.
+ */
+const m4Provider = new Module4ProviderStack(app, 'Net-M4-Provider', {
+  vpcA: m3a.vpcA,
+  probeA: m3a.probeA,
+  env: resolvePinnedEnvironment(MODULE_3_REGIONS.a, process.env),
+});
+
+const m4 = new Module4ConsumerStack(app, 'Net-M4', {
+  endpointService: m4Provider.endpointService,
+  env: resolvePinnedEnvironment(MODULE_3_REGIONS.a, process.env),
+});
+
+// Declared, on the reasoning above for module 3's order.
+m4Provider.addDependency(m3a);
+m4.addDependency(m4Provider);
