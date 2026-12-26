@@ -1,5 +1,6 @@
 import { Template } from 'aws-cdk-lib/assertions';
 import { MODULE_3_PROBE, MODULE_4_ENDPOINT_SERVICE } from '../lib/config';
+import { describeModule4Absences } from './support/module4-absences';
 import { synthModule3, synthModule4 } from './support/synth';
 
 /**
@@ -115,22 +116,7 @@ describe('Net-M4-Provider — the one rule written into A', () => {
   });
 });
 
-describe('Net-M4-Provider — what it must not contain', () => {
-  test('anchors: the stack has resources to be absent from', () => {
-    template.resourceCountIs('AWS::ElasticLoadBalancingV2::LoadBalancer', 1);
-  });
-
-  test.each([
-    ['AWS::EC2::VPCPeeringConnection', 'ADR-0042: the impossible peering is measured by hand'],
-    ['AWS::EC2::Route', 'no route can work around the overlap'],
-    ['AWS::EC2::NatGateway', 'no egress'],
-    ['AWS::EC2::EIP', 'no egress'],
-    ['AWS::EC2::InternetGateway', 'no egress'],
-    ['AWS::Lambda::Function', 'no compute beyond the probe it borrows'],
-  ])('no %s (%s)', (type) => {
-    template.resourceCountIs(type, 0);
-  });
-});
+describeModule4Absences('Net-M4-Provider', template, 'AWS::ElasticLoadBalancingV2::LoadBalancer');
 
 describe('module 3, with module 4 in the same app', () => {
   const alone = synthModule3().templates;
