@@ -1,4 +1,4 @@
-import { resolveEnvironment } from '../lib/environment';
+import { resolveEnvironment, resolvePinnedEnvironment } from '../lib/environment';
 
 /**
  * These assertions guard against a silent fallback, not a wrong value.
@@ -40,5 +40,35 @@ describe('resolveEnvironment', () => {
     // The actionable part of the message. Anyone hitting this assumed they had to export the
     // variables by hand, or export them and then run the app outside `npx cdk`.
     expect(() => resolveEnvironment({})).toThrow(/cdk/i);
+  });
+});
+
+/**
+ * Module 3 spans two regions that are fixed by the experiment, so it takes only the account from
+ * the CLI. docs/adr/0040-module-3-pins-its-regions.md
+ */
+describe('resolvePinnedEnvironment', () => {
+  test('keeps the pinned region whatever region the CLI resolved', () => {
+    expect(resolvePinnedEnvironment('us-east-2', RESOLVED)).toEqual({
+      account: '111122223333',
+      region: 'us-east-2',
+    });
+  });
+
+  test('does not need CDK_DEFAULT_REGION at all', () => {
+    // A profile with no default region still deploys module 3. Requiring the variable would
+    // reject a deployment for a value this function never reads.
+    const accountOnly = { CDK_DEFAULT_ACCOUNT: '111122223333' };
+
+    expect(resolvePinnedEnvironment('us-east-1', accountOnly).region).toBe('us-east-1');
+  });
+
+  test.each([
+    ['missing', undefined],
+    ['empty', ''],
+  ])('refuses when the account is %s, exactly as resolveEnvironment does', (_label, account) => {
+    expect(() =>
+      resolvePinnedEnvironment('us-east-1', { ...RESOLVED, CDK_DEFAULT_ACCOUNT: account }),
+    ).toThrow('CDK_DEFAULT_ACCOUNT');
   });
 });

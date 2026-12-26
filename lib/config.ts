@@ -148,3 +148,51 @@ export const MODULE_2_FLOW_LOGS = {
   retentionDays: FlowLogRetentionDays;
   aggregationIntervalSeconds: FlowLogAggregationSeconds;
 };
+
+/**
+ * Module 3 values: three VPCs, two peering connections, and the routes whose absence is the
+ * experiment. The ranges are in IPV4_ADDRESS_PLAN.module3 above and are not repeated here.
+ */
+
+/** Prefix for module 3's `Name` tags, on the same reasoning as module 1's NAME_PREFIX above. */
+export const MODULE_3_NAME_PREFIX = 'net-m3';
+
+/**
+ * Where each VPC lives. Written here rather than read from the CLI, because the relationship
+ * between them is the experiment: A apart from B so the A↔B peering is cross-region, C beside B
+ * so A→C can fail for exactly one reason. The CLI supplies one region and this module needs two.
+ *
+ * Plain strings, not a CDK region token, for the same reason this module imports nothing.
+ *
+ * See docs/adr/0039-the-third-vpc-sits-in-b-region.md and
+ * docs/adr/0040-module-3-pins-its-regions.md.
+ */
+export const MODULE_3_REGIONS = {
+  a: 'us-east-1',
+  b: 'us-east-2',
+  c: 'us-east-2',
+} as const;
+
+export const MODULE_3_PEERING = {
+  /**
+   * Whether B's route back to A is declared. `false` scripts experiment P1: A's request reaches
+   * B, and B's reply has no route home — a timeout from the client, an ACCEPT with no answer in
+   * B's flow log. Same pattern as MODULE_2_NACL.openEphemeralEgress
+   * (docs/adr/0036-scripted-breakage-toggle.md): a one-line edit here, never a hand edit of a
+   * route table, and `true` in every committed version.
+   */
+  declareReturnRoute: true,
+} as const;
+
+/**
+ * Module 3's flow log, on VPC B: the instrument that tells "the request never arrived" from "it
+ * arrived and the answer had nowhere to go". Disposable on the terms ADR-0035 set for module 2,
+ * and kept as its own value so a change to one module's evidence window cannot move the other's.
+ */
+export const MODULE_3_FLOW_LOGS = {
+  retentionDays: 7,
+  aggregationIntervalSeconds: 60,
+} as const satisfies {
+  retentionDays: FlowLogRetentionDays;
+  aggregationIntervalSeconds: FlowLogAggregationSeconds;
+};

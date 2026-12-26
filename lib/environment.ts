@@ -57,3 +57,38 @@ export function resolveEnvironment(processEnv: Record<string, string | undefined
 
   return { account, region };
 }
+
+/**
+ * The account the CDK CLI resolved, in a region this repository fixes.
+ *
+ * For a module whose regions are part of its design rather than of the deployment — module 3,
+ * where A must be apart from B and C beside it. The account keeps the treatment
+ * `resolveEnvironment` gives it: read from the CLI, never written down, and an error when it is
+ * missing or empty. `CDK_DEFAULT_REGION` is not read at all, so a profile without a default
+ * region can still deploy, and a profile with a different one cannot move the module.
+ *
+ * See docs/adr/0040-module-3-pins-its-regions.md.
+ *
+ * @param region the region the stack belongs in, from `lib/config.ts`.
+ * @param processEnv the environment variables to read, as for `resolveEnvironment`.
+ */
+export function resolvePinnedEnvironment(
+  region: string,
+  processEnv: Record<string, string | undefined>,
+): Environment {
+  const account = processEnv[ACCOUNT_VARIABLE];
+
+  if (!account) {
+    throw new Error(
+      `Cannot resolve the deployment environment: ${ACCOUNT_VARIABLE} not set.\n\n` +
+        'The CDK CLI sets it from your credentials when it runs this app, so it is present ' +
+        'under `npx cdk synth|diff|deploy` and absent when the entry point is run directly. ' +
+        'If you are running a cdk command, the credentials are not resolving — check ' +
+        '`aws sts get-caller-identity`.\n\n' +
+        `The region is not the problem: this stack is pinned to ${region} by design, ` +
+        'whatever region your profile defaults to (docs/adr/0040-module-3-pins-its-regions.md).',
+    );
+  }
+
+  return { account, region };
+}
