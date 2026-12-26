@@ -239,7 +239,7 @@ expects to see the L1 `failed` peering for up to two hours.
 | The interface endpoint's service name is the provider's service, not a literal | A hard-coded `com.amazonaws.vpce…` string that silently points elsewhere |
 | NLB is internal, in A's isolated subnet, listener and target on `MODULE_3_PROBE.port` | A public NLB, or a port drifting from the probe's |
 | Both module 4 subnets and A's subnet resolve to the same zone | An endpoint placed where the NLB has no node |
-| `Net-M3-A`, `Net-M3-BC`, `Net-M3-A-Routes` templates byte-identical before and after | Module 4 editing module 3 |
+| `Net-M3-A`'s Resources byte-identical before and after, and its Outputs only gain keys; `Net-M3-BC` and `Net-M3-A-Routes` byte-identical | Module 4 editing module 3. `Net-M3-A` cannot stay byte-identical: every weak reference into it adds an Output (corrected 2026-12-26, see the note on ADR-0041) |
 | No NAT, EIP or IGW in module 4 stacks; no Lambda | The lab's cost and leak, again |
 | Part 2: no group in `Net-M1` has `allowAllOutbound`; each egress rule names a group, the S3 prefix list or a port | ADR-0016's open egress returning |
 | Part 2: the S3 endpoint policy allows the Amazon Linux repository buckets | N2's trap |
@@ -281,7 +281,8 @@ All five written 2026-12-26.
    consumer's private address — `10.1.0.x`, indistinguishable by rule from A's own hosts. Decision
    in §4 (enforcement off, target rule by A's subnet CIDR); the alternative becomes L5.
    Source: [NLB security groups](https://docs.aws.amazon.com/elasticloadbalancing/latest/network/load-balancer-security-groups.html).
-2. **Acceptance required or not?** Same account, so `acceptanceRequired: false` with the account as
+2. ~~**Acceptance required or not?**~~ **Decided at implementation, 2026-12-26:** not required,
+   the deploying account as the only allowed principal, held in `MODULE_4_ENDPOINT_SERVICE`. Same account, so `acceptanceRequired: false` with the account as
    the only allowed principal is the simple default. Requiring acceptance would add a visible
    manual step that teaches the provider's control — at the cost of a deploy that is not complete
    until someone accepts.
@@ -305,4 +306,5 @@ All five written 2026-12-26.
    decision against ADR-0006.
 6. **Probe reuse.** The consumer's client needs an instance and an Instance Connect Endpoint —
    `Module3Probe` minus the server. Generalising it is cleaner; copying it keeps module 3
-   untouched. Decided at T-code, under the byte-identical guard.
+   untouched. **Decided at implementation, 2026-12-26:** a separate module 4 construct
+   (`Module4Client`); `Module3Probe` is not edited, so the module 3 guard cannot be tripped by it.

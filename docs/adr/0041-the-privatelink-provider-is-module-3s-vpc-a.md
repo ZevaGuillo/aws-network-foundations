@@ -59,3 +59,11 @@ alternative instead of arguing it.
 **What holds it.** Tests assert that the NLB is internal and in A's subnet, that enforcement is
 explicitly `off`, that the probe rule is by CIDR and lives in `Net-M4-Provider`, and that the
 module 3 templates did not change.
+
+> **Corrected during implementation, 2026-12-26.** "Byte-identical" does not hold for `Net-M3-A`.
+> `Net-M4-Provider` reads VPC A's subnet, the probe's group and the probe instance as weak
+> references, and a weak reference is an `Fn::GetStackOutput` that needs the producing stack to
+> publish an Output. `Net-M3-A` therefore gains Outputs, and deploying module 4 updates it. Its
+> Resources do not change. The guard asserts exactly that: `Net-M3-A`'s Resources are
+> byte-identical and its Outputs only gain keys, and `Net-M3-BC` and `Net-M3-A-Routes` stay
+> byte-identical. The decision itself is unchanged.
