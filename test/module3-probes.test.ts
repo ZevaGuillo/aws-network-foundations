@@ -114,15 +114,33 @@ describe('module 3 probes', () => {
     }
   });
 
-  test('no module 3 rule names another security group — A1', () => {
+  test('no security group reference crosses a stack boundary — A1', () => {
     // A security group cannot be referenced across an inter-region peering. The CDK does not
     // know that: it synthesizes the reference as a weak Fn::GetStackOutput without complaint, and
-    // the failure would arrive at deploy. So the guard is here. Existence first: zero rules
-    // would satisfy the second assertion vacuously.
+    // the failure would arrive at deploy. A reference inside one stack is same-region by
+    // construction, so the line that matters is the stack boundary. Existence first: zero rules
+    // would satisfy the assertion vacuously.
     const rules = probes().all.flatMap(ingressRules);
+    const crossing = rules.filter((rule) =>
+      /Fn::GetStackOutput|Fn::ImportValue/.test(JSON.stringify(rule.SourceSecurityGroupId ?? '')),
+    );
 
     expect(rules.length).toBeGreaterThanOrEqual(12);
-    expect(rules.filter((rule) => rule.SourceSecurityGroupId !== undefined)).toEqual([]);
+    expect(crossing).toEqual([]);
+  });
+
+  test('the only rules by group identity are SSH from an Instance Connect Endpoint', () => {
+    // Between VPCs, every rule is by CIDR (above). Inside a VPC, the one rule that names a group
+    // is the endpoint's SSH, by identity as module 1 does it
+    // (docs/adr/0015-reference-security-groups-by-identity.md). Anything else naming a group
+    // is a rule nobody asked for.
+    const byGroup = probes().all.flatMap(ingressRules).filter((r) => r.SourceSecurityGroupId !== undefined);
+
+    expect(byGroup).toHaveLength(3);
+    for (const rule of byGroup) {
+      expect(rule).toEqual(expect.objectContaining({ IpProtocol: 'tcp', FromPort: 22, ToPort: 22 }));
+      expect(JSON.stringify(rule.SourceSecurityGroupId)).toContain('Endpoint');
+    }
   });
 
   test.each(LETTERS)('probe %s serves the probe port on every interface, from what the AMI ships', (letter) => {
@@ -161,5 +179,60 @@ describe('module 3 probes', () => {
     templateFor(letter, probes().templates).hasResourceProperties('AWS::EC2::Instance', {
       Tags: Match.arrayWith([{ Key: 'Name', Value: `${MODULE_3_NAME_PREFIX}-probe-${letter}` }]),
     });
+  });
+
+  test('one Instance Connect Endpoint per VPC, in that VPC’s subnet', () => {
+    // The only way in: no NAT, no Session Manager (ADR-0038). An endpoint in the wrong VPC
+    // reaches nothing, and the console error does not say why.
+    const { templates } = probes();
+
+    templates.a.resourceCountIs('AWS::EC2::InstanceConnectEndpoint', 1);
+    templates.bc.resourceCountIs('AWS::EC2::InstanceConnectEndpoint', 2);
+
+    for (const letter of LETTERS) {
+      const endpoints = Object.entries(templateFor(letter, templates).findResources('AWS::EC2::InstanceConnectEndpoint'))
+        .filter(([id]) => id.includes(`Probe${letter.toUpperCase()}`))
+        .map(([, r]) => (r as { Properties: { SubnetId: unknown } }).Properties.SubnetId);
+
+      expect(endpoints).toHaveLength(1);
+      expect(JSON.stringify(endpoints[0])).toContain(`Vpc${letter.toUpperCase()}`);
+    }
+  });
+
+  test.each(LETTERS)('endpoint %s declares PreserveClientIp false rather than inheriting it', (letter) => {
+    // Plan §11, question 5, settled the way module 1 settled it
+    // (docs/adr/0030-instance-connect-endpoint-keeps-the-client-ip-off.md): declared, not
+    // inherited, like every other non-default here.
+    templateFor(letter, probes().templates).hasResourceProperties('AWS::EC2::InstanceConnectEndpoint', {
+      PreserveClientIp: false,
+      Tags: Match.arrayWith([{ Key: 'Name', Value: `${MODULE_3_NAME_PREFIX}-eice-${letter}` }]),
+    });
+  });
+
+  test.each(LETTERS)('probe %s admits SSH from its own endpoint and from no address', (letter) => {
+    const rules = probeRules(templateFor(letter, probes().templates), letter);
+    const ssh = rules.filter((r) => r.FromPort === 22);
+
+    expect(ssh).toHaveLength(1);
+    expect(ssh[0].CidrIp).toBeUndefined();
+    expect(JSON.stringify(ssh[0].SourceSecurityGroupId)).toContain(`Probe${letter.toUpperCase()}Endpoint`);
+  });
+
+  test.each(LETTERS)('endpoint %s’s own group accepts nothing', (letter) => {
+    // It is a source for SSH, never a destination — module 1's shape for the same endpoint.
+    const template = templateFor(letter, probes().templates);
+    const groups = Object.entries(template.findResources('AWS::EC2::SecurityGroup')).filter(([id]) =>
+      id.includes(`Probe${letter.toUpperCase()}Endpoint`),
+    );
+
+    expect(groups).toHaveLength(1);
+    expect((groups[0][1] as { Properties: { SecurityGroupIngress?: unknown[] } }).Properties.SecurityGroupIngress ?? []).toEqual([]);
+    // Standalone rules are matched by the group they attach to, not by their logical id: the
+    // probe's SSH rule is named `...fromProbe<X>EndpointSecurityGroup...` and belongs to the
+    // probe's group, which is how the first version of this filter mistook it for the endpoint's.
+    const standalone = Object.values(template.findResources('AWS::EC2::SecurityGroupIngress')).filter(
+      (r) => JSON.stringify((r as { Properties: { GroupId: unknown } }).Properties.GroupId).includes(groups[0][0]),
+    );
+    expect(standalone).toEqual([]);
   });
 });

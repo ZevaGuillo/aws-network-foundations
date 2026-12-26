@@ -71,6 +71,10 @@ export class Module3Probe extends Construct {
   public readonly instance: ec2.Instance;
   public readonly securityGroup: ec2.SecurityGroup;
 
+  /** The only way in. No L2 construct exists for it. */
+  public readonly instanceConnectEndpoint: ec2.CfnInstanceConnectEndpoint;
+  public readonly endpointSecurityGroup: ec2.SecurityGroup;
+
   constructor(scope: Construct, id: string, props: Module3ProbeProps) {
     super(scope, id);
 
@@ -114,5 +118,33 @@ export class Module3Probe extends Construct {
     });
 
     cdk.Tags.of(this.instance).add('Name', `${MODULE_3_NAME_PREFIX}-probe-${name}`);
+
+    /**
+     * The Instance Connect Endpoint, and the one rule in module 3 that names a group.
+     *
+     * Its group accepts nothing; it is a source for SSH, as in module 1. The probe admits SSH from
+     * that group by identity (docs/adr/0015-reference-security-groups-by-identity.md), which is
+     * safe here and would not be between VPCs: both groups are in this VPC and this stack, so the
+     * reference never crosses the region seam A1 is about.
+     */
+    this.endpointSecurityGroup = new ec2.SecurityGroup(this, 'EndpointSecurityGroup', {
+      vpc: vpc.vpc,
+      description: `Module 3 Instance Connect Endpoint ${name}: a source for SSH, accepts nothing itself`,
+      allowAllOutbound: true,
+    });
+
+    this.securityGroup.addIngressRule(this.endpointSecurityGroup, ec2.Port.SSH, 'Instance Connect');
+
+    this.instanceConnectEndpoint = new ec2.CfnInstanceConnectEndpoint(this, 'Endpoint', {
+      subnetId: vpc.subnet.subnetId,
+      securityGroupIds: [this.endpointSecurityGroup.securityGroupId],
+
+      // Declared, not inherited, on module 1's reasoning: the probe's logs would show the
+      // endpoint's address either way, and the choice should be visible
+      // (docs/adr/0030-instance-connect-endpoint-keeps-the-client-ip-off.md; plan §11, question 5).
+      preserveClientIp: false,
+
+      tags: [{ key: 'Name', value: `${MODULE_3_NAME_PREFIX}-eice-${name}` }],
+    });
   }
 }
