@@ -81,12 +81,17 @@ export class ServiceEndpoints extends Construct {
      * Any principal, because `dnf` reads the repository anonymously; what the policy limits is
      * the bucket, not the caller. The name is built from the stack's region, never a literal:
      * a literal `us-east-1` would work there and break every boot anywhere else.
+     *
+     * Static analysis (Sonar S6270) reads `AnyPrincipal` as "public access". That holds for a
+     * resource policy such as a bucket policy; a gateway endpoint policy grants nothing. It only
+     * narrows what traffic leaving this VPC through the endpoint may reach, on top of IAM and the
+     * bucket's own policy. Hence the suppression on the line below.
      */
     const stack = cdk.Stack.of(this);
     const bucketArn = `arn:${stack.partition}:s3:::${amazonLinuxRepositoryBucket(stack.region)}`;
     s3Gateway.addToPolicy(
       new iam.PolicyStatement({
-        principals: [new iam.AnyPrincipal()],
+        principals: [new iam.AnyPrincipal()], // NOSONAR: endpoint policy, not a resource policy (see above)
         actions: ['s3:GetObject', 's3:ListBucket'],
         resources: [bucketArn, `${bucketArn}/*`],
       }),
