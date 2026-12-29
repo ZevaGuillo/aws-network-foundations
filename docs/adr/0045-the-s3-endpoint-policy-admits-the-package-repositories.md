@@ -1,6 +1,6 @@
 # 0045 — The S3 endpoint policy admits the package repositories
 
-**Status:** Accepted — not yet implemented
+**Status:** Accepted, corrected 2026-12-26 — implemented, not yet deployed
 **Date:** 2026-12-26
 
 Revisits [ADR-0008](0008-s3-gateway-endpoint.md), which left the policy demonstration to module 4.
@@ -47,3 +47,13 @@ IPv6, is confirmed in the N2 run, not assumed here.
 **What holds it.** Tests assert that the policy names the repository bucket built from the stack
 region, and that it is not a literal region. The N2 run measures both halves: the repository
 still installs, and a bucket outside the policy returns `AccessDenied`.
+
+> **Corrected during implementation, 2026-12-26: there is no demonstration bucket.** Item 1 of the
+> decision named "the demonstration's bucket", but no such bucket exists: `Net-M1` has none, the
+> plan never defined one, and the instance role carries no S3 permission to read one. Rather than
+> add a bucket, an IAM grant and a teardown step, the policy admits only the repository bucket.
+> That is still a one-bucket policy, which is what [ADR-0008](0008-s3-gateway-endpoint.md)
+> proposed demonstrating: N2 shows `dnf` still installs, and that any other bucket — a public one,
+> read anonymously from an instance — returns `AccessDenied` through the endpoint. The policy is
+> one statement: any principal, `s3:GetObject` and `s3:ListBucket`, on the bucket ARN and
+> `<bucket>/*`.

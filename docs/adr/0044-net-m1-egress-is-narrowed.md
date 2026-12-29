@@ -1,6 +1,6 @@
 # 0044 — `Net-M1` egress is narrowed, through Systems Manager endpoints
 
-**Status:** Accepted — not yet implemented
+**Status:** Accepted — implemented 2026-12-26, not yet deployed
 **Date:** 2026-12-26
 
 Revisits [ADR-0016](0016-ingress-only-while-egress-stays-open.md), which deferred this decision to
@@ -55,3 +55,19 @@ finding of the N1 run. Acting on it is a separate decision against
 
 **Watch for.** An AMI whose agent is older than 3.3.40.0 would still need `ec2messages`. The N0
 run records the agent version.
+
+> **Implementation note, 2026-12-26.** The S3 prefix list has no CloudFormation intrinsic, so
+> `Net-M1` looks it up at synthesis (`ec2.PrefixList.fromLookup`, by the name
+> `com.amazonaws.<region>.s3`). A lookup needs a concrete region, which the CLI gives `Net-M1`
+> ([ADR-0010](0010-resolve-the-deployment-environment-from-the-cli.md)) but the module 1 and 2 test
+> helpers did not: they now synthesize in a fixed placeholder environment, as their own comment
+> said they would the day an assertion needed one. The cached value lands in `cdk.context.json`,
+> which stays ignored. The endpoints' security group is a sixth group in the trust chain.
+>
+> **A closed default needs an inline rule.** Every egress rule here names a group or a prefix
+> list, so the CDK emits each as a standalone resource and drops its own "disallow all"
+> placeholder from the group. A group with no inline egress is one CloudFormation gives the
+> default allow-all on create (not on update): the template would have been narrowed when
+> updating the deployed stack and open on every fresh deploy. Each module 1 group keeps one
+> inline rule that matches nothing, and a test asserts that inline egress is present and closed.
+> Found by independent verification before any deploy.

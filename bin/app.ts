@@ -123,8 +123,8 @@ m3aRoutes.addDependency(m3bc);
  * (docs/adr/0043-module-4-pins-its-region-to-vpc-a.md). Deploy order is Net-M3-A → Net-M4-Provider
  * → Net-M4; destroy module 4 before module 3.
  *
- * Part 2 of module 4 (narrowed `Net-M1` egress, ADR-0044 and ADR-0045) edits `Net-M1` in place
- * and adds no stack here.
+ * Part 2 of module 4 (narrowed `Net-M1` egress, ADR-0044 and ADR-0045) edits `Net-M1` in place —
+ * `lib/module1-endpoints.ts` and `lib/module1-security-groups.ts` — and adds no stack here.
  */
 const m4Provider = new Module4ProviderStack(app, 'Net-M4-Provider', {
   vpcA: m3a.vpcA,

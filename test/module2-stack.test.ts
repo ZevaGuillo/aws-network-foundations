@@ -2,7 +2,7 @@ import * as cdk from 'aws-cdk-lib/core';
 import { Annotations, Match, Template } from 'aws-cdk-lib/assertions';
 import { Module1Stack } from '../lib/module1-stack';
 import { Module2Stack } from '../lib/module2-stack';
-import { synthModule2 } from './support/synth';
+import { MODULE_1_TEST_ENV, synthModule2 } from './support/synth';
 
 /**
  * Module 2 cannot be synthesized alone — its only required props are `vpc` and `publicPort`,
@@ -93,12 +93,16 @@ describe('Module2Stack — completeness', () => {
     const weakReferences = { context: { '@aws-cdk/core:defaultCrossStackReferences': 'weak' } };
 
     const appAlone = new cdk.App(weakReferences);
-    const m1Alone = new Module1Stack(appAlone, 'Net-M1', {});
+    const m1Alone = new Module1Stack(appAlone, 'Net-M1', { env: MODULE_1_TEST_ENV });
     const aloneResources = Template.fromStack(m1Alone).toJSON().Resources;
 
     const appBoth = new cdk.App(weakReferences);
-    const m1Both = new Module1Stack(appBoth, 'Net-M1', {});
-    new Module2Stack(appBoth, 'Net-M2', { vpc: m1Both.vpc, publicPort: m1Both.publicPort });
+    const m1Both = new Module1Stack(appBoth, 'Net-M1', { env: MODULE_1_TEST_ENV });
+    new Module2Stack(appBoth, 'Net-M2', {
+      env: MODULE_1_TEST_ENV,
+      vpc: m1Both.vpc,
+      publicPort: m1Both.publicPort,
+    });
     const m1BothTemplate = Template.fromStack(m1Both);
     const bothResources = m1BothTemplate.toJSON().Resources;
 
