@@ -13,31 +13,34 @@ export interface Synthesized {
 }
 
 /**
- * Synthesizes the stack **environment-agnostic**, which is the mode
- * docs/adr/0010-resolve-the-deployment-environment-from-the-cli.md exists to prevent. The
- * deliberate exception is worth stating, because it is the first thing to look wrong here.
+ * A fixed placeholder environment for module 1 and module 2, the same account module 3's helpers
+ * use. Never a real account: this repository is public
+ * (docs/adr/0010-resolve-the-deployment-environment-from-the-cli.md).
+ */
+export const MODULE_1_TEST_ENV = { account: '123456789012', region: 'us-east-1' } as const;
+
+/**
+ * Synthesizes `Net-M1` in a **fixed test environment**.
  *
- * No `env` is passed, so `resolveEnvironment` is never called and availability zones render as
- * `Fn::Select[n, Fn::GetAZs '']` rather than `us-east-1a` and `us-east-1b`. That is on purpose:
- * a test suite that required credentials would be a test suite most readers cannot run, and
- * ADR-0010's argument is about what gets *deployed*, not about what gets asserted.
+ * Until module 4 this helper was environment-agnostic, on purpose: a suite that needs
+ * credentials is a suite most readers cannot run, and no assertion depended on a concrete zone
+ * or region. Its comment named the day that would change. Module 4 Part 2 is that day: `Net-M1`'s
+ * egress names the S3 prefix list, and `ec2.PrefixList.fromLookup` refuses a region that is a
+ * token (docs/adr/0044-net-m1-egress-is-narrowed.md).
  *
- * It is safe only because no assertion depends on a concrete zone. They count subnets, match
- * CIDR masks, follow route tables, walk the security group chain and compare configuration
- * values — all of which are identical in both modes.
+ * A pinned environment needs no credentials. A lookup with no cached context renders a dummy
+ * value (`pl-xxxxxxxx`, `dummy1a`) and records the missing key; only the real `cdk` CLI resolves
+ * it. Pinning changed no existing assertion: the suite was 214/214 before and after.
  *
- * **The day one does depend on a zone, this helper has to take a fixed test environment**
- * (`env: { account: '123456789012', region: 'us-east-1' }`), because an `Fn::GetAZs` token
- * cannot be asserted against. The same applies to anything region-dependent: see the service
- * name in the S3 endpoint test, which is an `Fn::Join` here and a plain string once an
- * environment is pinned.
+ * `props.env` still wins, so a test can synthesize in another region — the S3 endpoint policy's
+ * region test does exactly that.
  *
  * Returns the stack alongside the template because `Annotations.fromStack` needs the construct
  * tree — the security group suite asserts on warnings, which never reach the template.
  */
 export function synth(props?: Module1StackProps): Synthesized {
   const app = new cdk.App();
-  const stack = new Module1Stack(app, 'TestStack', props);
+  const stack = new Module1Stack(app, 'TestStack', { env: MODULE_1_TEST_ENV, ...props });
 
   return { stack, template: Template.fromStack(stack) };
 }
@@ -62,13 +65,8 @@ export interface SynthesizedModule2 {
  * touching module 1 — the shape a future mutation test (certificate set, port left at 80) needs
  * to exist and be shown to turn a NACL suite red.
  *
- * Both stacks stay environment-agnostic, on the same exception `synth()` documents above.
- * **Open question, carried from design**: whether CDK permits a cross-stack reference between
- * two environment-agnostic stacks in one `App` is expected to work and is exercised the moment
- * a later construct reads a token off `vpc` (e.g. `vpc.vpcId`) into a resource property. If
- * that ever throws, the fix is a fixed test environment on both stacks —
- * `env: { account: '123456789012', region: 'us-east-1' }` — the same fallback `synth()` already
- * documents for a zone-dependent assertion.
+ * Both stacks share `synth()`'s fixed test environment: a cross-stack reference needs both ends
+ * in the same environment, and module 1 can no longer synthesize without one.
  */
 export function synthModule2(
   props?: Partial<Module2StackProps>,
@@ -86,8 +84,9 @@ export function synthModule2(
      */
     context: { '@aws-cdk/core:defaultCrossStackReferences': 'weak' },
   });
-  const module1 = new Module1Stack(app, 'TestStackM1', module1Props);
+  const module1 = new Module1Stack(app, 'TestStackM1', { env: MODULE_1_TEST_ENV, ...module1Props });
   const stack = new Module2Stack(app, 'TestStackM2', {
+    env: MODULE_1_TEST_ENV,
     vpc: module1.vpc,
     publicPort: module1.publicPort,
     ...props,
@@ -111,8 +110,8 @@ export interface SynthModule3Options {
 /**
  * Module 3's stacks, wired as `bin/app.ts` wires them, in their pinned regions.
  *
- * Unlike `synth()` and `synthModule2()`, these stacks are **not** environment-agnostic, and
- * cannot be: a cross-region reference needs both regions resolved at synthesis, which is the
+ * Each stack takes its own pinned region rather than `MODULE_1_TEST_ENV`, and must: a cross-region
+ * reference needs both regions resolved at synthesis, which is the
  * whole of docs/adr/0040-module-3-pins-its-regions.md. The account is a fixed placeholder for the
  * same reason `resolveEnvironment`'s tests use one.
  *
