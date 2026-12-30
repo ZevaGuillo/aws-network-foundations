@@ -191,7 +191,7 @@ same constraint module 2's E0→E3→E1→E2 order was built to satisfy.
 | **E3** | The instrument | The flow log that makes P1 readable rather than inferred | measured |
 | **A1** | No cross-region SG reference | A security group in A cannot name a group in B | asserted — **by a test, because synth does not fail** (corrected 2026-12-25: the CDK renders the reference as a weak `Fn::GetStackOutput` and the error would surface only at deploy; `test/module3-probes.test.ts` asserts every module 3 rule is by CIDR) |
 | **A2** | Private DNS across peering | Off by default; the hostname does not resolve | measured, cheap |
-| **A3** | MTU across the peering | 1500, not the 9001 an intra-VPC path allows | measured, cheap |
+| **A3** | MTU across the peering | ~~1500, not the 9001 an intra-VPC path allows~~ — **measured 8500** inter-region, 9001 same-region (corrected 2026-12-29, [`evidence.md` §7](../../module3/evidence.md)) | measured, cheap |
 
 ### P1 — the route in two steps, and why this is the module
 
@@ -311,12 +311,13 @@ something stops nobody, and a failing test stops everybody.
 
 ---
 
-## 9. Verification — not started
+## 9. Verification — done 2026-12-29
 
-Nothing is deployed. No measurement in this document has been taken, and the two marked
-*asserted* in §5 have not been synthesized. `module3/evidence.md` does not exist yet, by the same
-rule module 2 closed on: an empty cell is information, and a cell filled with what should have
-happened is indistinguishable from a measurement six months later.
+Deployed, measured and destroyed in one session, by
+[`module3/experiment-runbook.md`](../../module3/experiment-runbook.md). The measurements are in
+[`module3/evidence.md`](../../module3/evidence.md), including the two places this plan was wrong
+(A3's MTU) or incomplete (Q4's answer is an absence). The paragraph that stood here said *"Nothing
+is deployed"*; it was true until that run.
 
 ---
 
@@ -334,6 +335,12 @@ All four were written on 2026-12-25, before any module 3 code.
 ---
 
 ## 11. Open questions, carried not buried
+
+> **All four measured on 2026-12-29** ([`evidence.md` §2, §4](../../module3/evidence.md)): Q1
+> the weak references resolved across regions; Q2 the cross-region peering auto-accepted; Q3
+> AL2023 ships `python3`; Q4 the orphaned reply leaves **no** record in B's flow log — a
+> controlled absence, since the same interface logged the reply when the route existed. The
+> questions are kept below as they were asked.
 
 **1. ~~`crossRegionReferences` or a context handoff.~~ Resolved 2026-12-25 — neither.** The
 question rested on `Fn::GetStackOutput` being same-region, and it is not: under `weak` the CDK
