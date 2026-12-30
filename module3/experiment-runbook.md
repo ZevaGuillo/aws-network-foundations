@@ -294,14 +294,16 @@ export const MODULE_3_PEERING = {
 ```
 
 ```bash
-npm test 2>&1 | rg '^Tests:'   # exactly 1 failure: config.test.ts, "declareReturnRoute defaults to true"
+npm test 2>&1 | rg '^Tests:'   # 5 failed, 224 passed — see below
 npx cdk deploy Net-M3-BC
 routes $REGION_BC              # 10.1.0.0/16 is gone; the two B↔C routes remain
 routes $REGION_A               # unchanged: A still routes 10.2.0.0/16 to pcx-ab
 ```
 
-That failing test is the guard doing its job: a committed `false` would leave every plain deploy
-mid-experiment. **Do not commit this edit.**
+Five failures, all recording the same missing route (corrected 2026-12-29, first run): `config.test.ts`
+"declareReturnRoute defaults to true" — the guard: a committed `false` would leave every plain
+deploy mid-experiment — and four `module3-routes.test.ts` tests that count the default's routes
+(4 → 3, `Net-M3-BC` 3 → 2). Any other failure is not P1: stop. **Do not commit this edit.**
 
 ### 5.2 — The half-open request
 
@@ -430,22 +432,24 @@ does not have it. The address works (P2); the name does not.
 
 ### 7.2 — A3: the MTU across an inter-region peering
 
-On probe A — the interface itself first, then across the peering with fragmentation forbidden:
+On probe A — the network interface (not the loopback), then across the peering with
+fragmentation forbidden, stepping up to the interface's own limit:
 
 ```bash
-ip -o link | grep -o 'mtu [0-9]*' | head -1       # mtu 9001
-ping -c 3 -W 2 -M do -s 1472 $IP_B              # 1500-byte packets: replies
-ping -c 3 -W 2 -M do -s 1473 $IP_B              # 1501 bytes: no replies, or "message too long"
+ip -o link | grep -v ' lo:' | grep -o '^[0-9]*: [a-z0-9]*\|mtu [0-9]*'    # ens5, mtu 9001
+for s in 1473 4973 8473 8973 8974; do echo "== payload $s ($((s+28)) bytes)"; ping -c 2 -W 2 -M do -s $s $IP_B | tail -2; done
 ```
 
-The contrast, on probe B toward C (same-region peering):
+The control, **on probe B toward C** (same-region peering — not C toward itself):
 
 ```bash
-ping -c 3 -W 2 -M do -s 8973 $IP_C              # 9001-byte packets
+for s in 1472 8973 8974; do echo "== payload $s ($((s+28)) bytes)"; ping -c 2 -W 2 -M do -s $s $IP_C | tail -2; done
 ```
 
-Expected: the inter-region path caps at **1500** while the interface says 9001. Record the
-same-region result as measured, whatever it is — it is the control, not the claim.
+Expected, from the first run (2026-12-29): A → B caps at **8500** — the first oversize packet
+returns "fragmentation needed" and later ones fail locally with `mtu=8500`; B → C carries 9001.
+9002 bytes fails locally on both, which shows `-M do` is in force. The plan first expected 1500
+here; record what you measure, not either number.
 
 ---
 
@@ -458,6 +462,10 @@ npx cdk destroy Net-M3-A-Routes && npx cdk destroy Net-M3-BC && npx cdk destroy 
 ```
 
 Each one asks for confirmation. Wait for each to finish; never run them in parallel.
+
+The CLI adds every depending stack to a destroy by itself, so the second and third commands
+list stacks already gone (a no-op). **`cdk destroy Net-M3-A` also lists `Net-M4-Provider` and
+`Net-M4`**, because module 4 depends on it: if module 4 is deployed, this tears it down too.
 
 ### 8.2 — Sweep, unfiltered, in both regions
 

@@ -13,7 +13,7 @@ ones that must be made before the first VPC exists, because they cannot be chang
 |---|---|---|
 | 1 | Base network, the security groups, the balancers, then the application | **Layers 1–4 built, deployed and measured** |
 | 2 | Network ACLs over the public subnets, and the flow log that makes their decisions readable | **Built, deployed and measured** |
-| 3 | VPC peering across three VPCs, proving it is not transitive | **Code complete and asserted — not deployed**. Deploy, experiments and evidence next |
+| 3 | VPC peering across three VPCs, proving it is not transitive | **Built, deployed and measured** — [`module3/evidence.md`](module3/evidence.md) |
 | 4 | PrivateLink between VPCs that cannot be peered | **Parts 1 and 2 code complete and asserted — not deployed**. Part 2 narrows `Net-M1`'s egress in place — [`docs/plans/module4-privatelink.md`](docs/plans/module4-privatelink.md) |
 | 5 | Durable observability — the destination the module 2 flow log deliberately is not | Not started |
 
